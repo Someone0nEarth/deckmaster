@@ -1,0 +1,10 @@
+{
+  "reviewModel": "claude-haiku-4-5-20251001",
+  "loadArchitectureForKind": "code",
+  "architectureFile": "architecture.md",
+  "map": [
+    { "glob": "*_test.go", "kind": "code", "rubrics": ["generic/code-conventions.md", "generic/test-conventions.md", "language/go/code-conventions.md", "language/go/test-conventions.md", "platform/linux-desktop/code-conventions.md", "project-type/cli/code-conventions.md"] },
+    { "glob": "*.go", "kind": "code", "rubrics": ["generic/code-conventions.md", "language/go/code-conventions.md", "platform/linux-desktop/code-conventions.md", "project-type/cli/code-conventions.md"] },
+    { "glob": "*.md", "kind": "docs", "rubrics": ["generic/docs-conventions.md"] }
+  ]
+}
