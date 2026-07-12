@@ -19,3 +19,10 @@ dist/
 
 # direnv
 .envrc
+
+# Machine-local agent settings (toolchain paths, permissions)
+.claude/settings.local.json
+
+# Go workspace wiring this checkout to a local streamdeck fork; see BACKLOG.md
+go.work
+go.work.sum

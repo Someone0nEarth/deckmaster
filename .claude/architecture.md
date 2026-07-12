@@ -24,7 +24,8 @@ values a deck config may use.
 An **action** is declarative config, not widget code: run a command, emulate key
 presses, paste via the clipboard, call a dbus method, switch to another deck, or
 drive the device itself. All of them are dispatched centrally in `deck.go` off
-the key's config, so widgets stay render-only unless they need a press hook.
+the key's config. Keep widgets render-only; give one a press hook only when it
+has to react to the press itself.
 
 ## Layout
 
@@ -41,9 +42,8 @@ Two layout engines coexist:
   declares icon, text, bar and blank segments; the engine sizes and places them
   for a key or for a touch-screen segment.
 
-The element-based engine is the newer one and the only one that handles
-touch-screen segments. Prefer it for new widgets, and for anything that has to
-render to both a key and a screen segment.
+Only the element-based engine handles touch-screen segments. Prefer it for new
+widgets, and for anything that has to render to both a key and a screen segment.
 
 ## Runtime
 
@@ -70,12 +70,17 @@ Linux only. X11 window tracking is behind a build tag, and key emulation needs
 size, DPI, rows, columns and touch-screen geometry all come from the device it
 reports — never hardcode them, they differ per Stream Deck model.
 
+That library is not the released upstream one. Touch-screen and dial support
+exists only on a fork, wired in through a git-ignored Go workspace file that
+each checkout has to recreate, so the version `go.mod` names is not the version
+that gets built. `BACKLOG.md` carries the current state.
+
 Go 1.17 is the floor (`go.mod`, and CI builds against it).
 
 ## Build, run, test
 
 ```bash
-go build              # binary
+go build
 go test ./...         # no test files exist yet
 golangci-lint run     # .golangci.yml — .golangci-soft.yml is the advisory set
 ```

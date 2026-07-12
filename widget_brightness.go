@@ -86,7 +86,7 @@ func (w *BrightnessWidget) updateButton() image.Image {
 }
 
 func (w *BrightnessWidget) updateScreenSegment() image.Image {
-	segmentLayout := NewScreenSegmentLayout(w.dev.ScreenVerticalDPI)
+	segmentLayout := NewScreenSegmentLayout(w.dev.ScreenDPI)
 
 	if w.icon != nil {
 		segmentLayout.SetIcon(w.icon)
