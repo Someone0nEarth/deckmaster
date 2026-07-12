@@ -27,6 +27,8 @@ When you weigh options, lead with the one that is genuinely best on the merits �
 
 Write the change directly to the appropriate `.claude/*.md` file. The convention-review hook runs on every write and reports violations — fix them and rewrite until it passes. Then paste the resulting diff into the reply as a ` ```diff ` block (raw tool-call output gets collapsed in the UI) and wait for confirmation; revert if rejected.
 
+Produce that diff from the bytes on disk, never from memory — a remembered diff can claim edits that never happened, and the reply is the only thing the user gets to review. For a tracked file, `git diff -- <file>` after the write; it shows everything since the last commit, so snapshot the file to the scratchpad first when only the newest edit is of interest. For a file git does not track yet, `git diff` prints nothing at all — snapshot it before writing and use `git diff --no-index <copy> <file>`.
+
 The hook is advisory, not a gate: it fires after the write is already composed and can't block it, and its model-based review can miss violations. Check your own draft against the relevant `.claude/*-conventions.md` before writing — don't rely on the hook to catch what you didn't.
 
 The reverse also holds: when it does fire a finding, verify it against the file before dismissing it as a false positive. A finding is a checkable claim, not noise — Read or grep the target to confirm, rather than overriding it with an assumption about why it must be wrong. Never build that judgment on truncated tool output: a truncation marker means re-run narrowed or read the file directly.
