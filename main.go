@@ -46,14 +46,11 @@ var (
 const (
 	fadeDuration      = 250 * time.Millisecond
 	longPressDuration = 350 * time.Millisecond
+	reconnectInterval = time.Second
 )
 
 func fatal(v ...interface{}) {
 	go func() { shutdown <- errors.New(fmt.Sprint(v...)) }()
-}
-
-func fatalf(format string, a ...interface{}) {
-	go func() { shutdown <- fmt.Errorf(format, a...) }()
 }
 
 func verbosef(format string, a ...interface{}) {
@@ -102,9 +99,18 @@ func eventLoop(dev *streamdeck.Device, tch chan interface{}) error {
 
 		case k, ok := <-kch:
 			if !ok {
-				if err = dev.Open(); err != nil {
+				// the device is gone (unplugged, suspended): wait for it
+				// to come back
+				fmt.Fprintln(os.Stderr, "Lost connection to the Stream Deck, waiting for it to return...")
+				kch, err = reconnect(dev, sigs)
+				if err != nil {
 					return err
 				}
+				if kch == nil {
+					fmt.Println("Shutting down...")
+					return nil
+				}
+				keyStates = sync.Map{}
 				continue
 			}
 
@@ -174,6 +180,86 @@ func eventLoop(dev *streamdeck.Device, tch chan interface{}) error {
 	}
 }
 
+// reconnect waits for the device to return, opens it again and repaints the
+// current deck. The device is looked up anew, because it gets a new path when
+// it is plugged in again. Returns a nil channel if a signal asked to quit
+// while waiting.
+func reconnect(dev *streamdeck.Device, sigs chan os.Signal) (chan streamdeck.Key, error) {
+	serial := dev.Serial
+	_ = dev.Close()
+
+	for {
+		select {
+		case <-sigs:
+			return nil, nil
+		case <-time.After(reconnectInterval):
+		}
+
+		devs, err := streamdeck.Devices()
+		if err != nil {
+			continue
+		}
+		for _, d := range devs {
+			if d.Serial != serial {
+				continue
+			}
+			if err := d.Open(); err != nil {
+				verbosef("Stream Deck is back, but can't be opened yet: %s", err)
+				break
+			}
+			if err := setupDevice(&d); err != nil {
+				verbosef("Stream Deck is back, but can't be set up yet: %s", err)
+				_ = d.Close()
+				break
+			}
+
+			// widgets hold on to the device pointer
+			*dev = d
+			kch, err := dev.ReadKeys()
+			if err != nil {
+				return nil, err
+			}
+
+			nd, err := LoadDeck(dev, ".", deck.File)
+			if err != nil {
+				return nil, fmt.Errorf("Can't load deck: %s", err)
+			}
+			deck = nd
+			deck.updateWidgets()
+
+			verbosef("Reconnected to device with serial %s", serial)
+			return kch, nil
+		}
+	}
+}
+
+// setupDevice resets an opened device and applies brightness and sleep
+// settings.
+func setupDevice(dev *streamdeck.Device) error {
+	if err := dev.Reset(); err != nil {
+		return err
+	}
+
+	if *brightness > 100 {
+		*brightness = 100
+	}
+	if err := dev.SetBrightness(uint8(*brightness)); err != nil {
+		return err
+	}
+
+	dev.SetSleepFadeDuration(fadeDuration)
+	if len(*sleep) > 0 {
+		timeout, err := time.ParseDuration(*sleep)
+		if err != nil {
+			return err
+		}
+
+		dev.SetSleepTimeout(timeout)
+	}
+
+	return nil
+}
+
 func closeDevice(dev *streamdeck.Device) {
 	if err := dev.Reset(); err != nil {
 		fmt.Fprintln(os.Stderr, "Unable to reset Stream Deck")
@@ -221,25 +307,8 @@ func initDevice() (*streamdeck.Device, error) {
 	verbosef("Found device with serial %s (%d buttons, firmware %s)",
 		dev.Serial, dev.Keys, ver)
 
-	if err := dev.Reset(); err != nil {
+	if err := setupDevice(&dev); err != nil {
 		return &dev, err
-	}
-
-	if *brightness > 100 {
-		*brightness = 100
-	}
-	if err = dev.SetBrightness(uint8(*brightness)); err != nil {
-		return &dev, err
-	}
-
-	dev.SetSleepFadeDuration(fadeDuration)
-	if len(*sleep) > 0 {
-		timeout, err := time.ParseDuration(*sleep)
-		if err != nil {
-			return &dev, err
-		}
-
-		dev.SetSleepTimeout(timeout)
 	}
 
 	return &dev, nil

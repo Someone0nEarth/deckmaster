@@ -22,6 +22,9 @@ type Deck struct {
 	File       string
 	Background image.Image
 	Widgets    []Widget
+
+	// last update error per key, to report a failing widget only once
+	widgetErrors map[uint8]string
 }
 
 // LoadDeck loads a deck configuration.
@@ -182,13 +185,72 @@ func executeDBusMethod(object, path, method, args string) {
 	}
 }
 
+// splitCommand splits a command line into the program and its arguments.
+// Arguments are separated by whitespace. Single and double quotes keep
+// whitespace within an argument, a backslash takes the next character
+// literally (except within single quotes).
+func splitCommand(cmd string) ([]string, error) {
+	var args []string
+	var arg strings.Builder
+	var quote rune
+	inArg := false
+	escaped := false
+
+	for _, r := range cmd {
+		switch {
+		case escaped:
+			arg.WriteRune(r)
+			escaped = false
+		case r == '\\' && quote != '\'':
+			escaped = true
+			inArg = true
+		case quote != 0:
+			if r == quote {
+				quote = 0
+			} else {
+				arg.WriteRune(r)
+			}
+		case r == '"' || r == '\'':
+			quote = r
+			inArg = true
+		case r == ' ' || r == '\t' || r == '\n':
+			if inArg {
+				args = append(args, arg.String())
+				arg.Reset()
+				inArg = false
+			}
+		default:
+			arg.WriteRune(r)
+			inArg = true
+		}
+	}
+
+	if quote != 0 {
+		return nil, fmt.Errorf("unterminated %c quote in command: %s", quote, cmd)
+	}
+	if escaped {
+		return nil, fmt.Errorf("trailing backslash in command: %s", cmd)
+	}
+	if inArg {
+		args = append(args, arg.String())
+	}
+	if len(args) == 0 {
+		return nil, fmt.Errorf("empty command")
+	}
+
+	return args, nil
+}
+
 // executes a command.
 func executeCommand(cmd string) {
-	exp, err := expandPath("", cmd)
-	if err == nil {
-		cmd = exp
+	args, err := splitCommand(cmd)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "Command failed: %s\n", err)
+		return
 	}
-	args := strings.Split(cmd, " ")
+	if exp, err := expandPath("", args[0]); err == nil {
+		args[0] = exp
+	}
 
 	c := exec.Command(args[0], args[1:]...) //nolint:gosec
 	if *verbose {
@@ -231,7 +293,7 @@ func (d *Deck) triggerAction(dev *streamdeck.Device, index uint8, hold bool) {
 				return
 			}
 			if err := dev.Clear(); err != nil {
-				fatal(err)
+				fmt.Fprintln(os.Stderr, "Can't clear the device:", err)
 				return
 			}
 
@@ -254,7 +316,7 @@ func (d *Deck) triggerAction(dev *streamdeck.Device, index uint8, hold bool) {
 			switch {
 			case a.Device == "sleep":
 				if err := dev.Sleep(); err != nil {
-					fatalf("error: %v\n", err)
+					fmt.Fprintln(os.Stderr, "Can't put the device to sleep:", err)
 				}
 
 			case strings.HasPrefix(a.Device, "brightness"):
@@ -274,11 +336,33 @@ func (d *Deck) updateWidgets() {
 			continue
 		}
 
-		// fmt.Println("Repaint", w.Key())
-		if err := w.Update(); err != nil {
-			fatalf("error: %v", err)
-		}
+		// A failing widget must not take down the whole deck: report the
+		// error once and keep trying. If the device is gone, the event loop
+		// notices and reconnects.
+		err := w.Update()
+		d.reportWidgetError(w.Key(), err)
 	}
+}
+
+// reportWidgetError prints the error of a widget update, unless it is the
+// same as for the previous update of that key.
+func (d *Deck) reportWidgetError(key uint8, err error) {
+	if err == nil {
+		if _, failed := d.widgetErrors[key]; failed {
+			delete(d.widgetErrors, key)
+			verbosef("Widget on key %d works again", key)
+		}
+		return
+	}
+
+	if d.widgetErrors == nil {
+		d.widgetErrors = make(map[uint8]string)
+	}
+	if d.widgetErrors[key] == err.Error() {
+		return
+	}
+	d.widgetErrors[key] = err.Error()
+	fmt.Fprintf(os.Stderr, "Can't update widget on key %d: %s\n", key, err)
 }
 
 // adjustBrightness adjusts the brightness.
@@ -323,7 +407,8 @@ func (d *Deck) adjustBrightness(dev *streamdeck.Device, value string) {
 		v = 100
 	}
 	if err := dev.SetBrightness(uint8(v)); err != nil {
-		fatalf("error: %v\n", err)
+		fmt.Fprintln(os.Stderr, "Can't set the brightness:", err)
+		return
 	}
 
 	*brightness = uint(v)
