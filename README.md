@@ -305,6 +305,24 @@ corresponding icons with correct names need to be placed in
 `~/.local/share/deckmaster/themes/[theme]`. The default icons with their
 respective names can be found [here](https://github.com/muesli/deckmaster/tree/master/assets/weather).
 
+#### Media player (requires D-Bus)
+
+A widget that displays what a media player is playing (via MPRIS). It gets
+repainted when the player changes its state and is dimmed while the player is
+paused. Pressing it toggles play/pause, holding it skips to the next track,
+unless you configure other actions.
+
+```toml
+[keys.widget]
+  id = "mpris"
+  [keys.widget.config]
+    player = "spotify" # optional, part of the player's name
+    show = "title;artist" # optional: title, artist, album, status, player
+    font = "bold;regular" # optional
+    color = "#fefefe;#fefefe" # optional
+    layout = "0x0+72x36;0x36+72x36" # optional
+```
+
 #### Brightness
 
 A widget that displays brightness level of the stream deck.
@@ -363,6 +381,20 @@ A list of available `keycodes` can be found here: [keycodes](https://github.com/
 [keys.action]
   paste = "some text"
 ```
+
+#### Control a media player
+
+Sends a command to a media player via MPRIS (needs D-Bus): `playpause`,
+`play`, `pause`, `stop`, `next` or `previous`.
+
+```toml
+[keys.action]
+  mpris = "playpause"
+```
+
+Without further ado the player that is playing gets the command, or else the
+one that was used last. To pick a specific one append a part of its name:
+`mpris = "next:spotify"`.
 
 #### Trigger a dbus call
 

@@ -303,6 +303,9 @@ func (d *Deck) triggerAction(dev *streamdeck.Device, index uint8, hold bool) {
 		if a.Exec != "" {
 			go executeCommand(a.Exec)
 		}
+		if a.Mpris != "" {
+			controlMediaPlayer(a.Mpris)
+		}
 		if a.Device != "" {
 			switch {
 			case a.Device == "sleep":

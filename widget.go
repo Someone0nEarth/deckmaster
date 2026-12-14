@@ -129,6 +129,9 @@ func NewWidget(dev *streamdeck.Device, base string, kc KeyConfig, bg image.Image
 
 	case "brightness":
 		return NewBrightnessWidget(bw, kc.Widget)
+
+	case "mpris":
+		return NewMprisWidget(bw, kc.Widget), nil
 	}
 
 	// unknown widget ID
