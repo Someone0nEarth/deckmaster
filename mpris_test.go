@@ -67,7 +67,7 @@ func TestMprisField(t *testing.T) {
 		Artist: "Artist",
 	}
 	tests := map[string]string{
-		"title":   "A very long tit…",
+		"title":   "A very long title that does not fit",
 		"artist":  "Artist",
 		" Status": "Paused",
 		"player":  "chromium",

@@ -4,10 +4,8 @@ import (
 	"image"
 	"image/color"
 	"strings"
+	"time"
 )
-
-// maximum number of characters shown per line, to keep the text readable
-const mprisMaxLineLength = 16
 
 // MprisWidget is a widget displaying what a media player is playing. Pressing
 // it toggles play/pause, holding it skips to the next track (unless other
@@ -24,6 +22,11 @@ type MprisWidget struct {
 	players     *MediaPlayers
 	lastVersion uint64
 	painted     bool
+
+	// a text too long for its line scrolls
+	lastText  string
+	textSince time.Time
+	scrolling bool
 }
 
 // NewMprisWidget returns a new MprisWidget.
@@ -72,6 +75,9 @@ func (w *MprisWidget) RequiresUpdate() bool {
 	if !w.painted {
 		return true
 	}
+	if w.scrolling && time.Since(w.lastUpdate) >= tickerInterval {
+		return true
+	}
 	return w.players != nil && w.players.Version() != w.lastVersion
 }
 
@@ -87,30 +93,32 @@ func (w *MprisWidget) Update() error {
 	}
 	w.painted = true
 
+	lines := make([]string, len(w.fields))
 	for i, field := range w.fields {
-		str := ""
 		if found {
-			str = mprisField(player, field)
+			lines[i] = mprisField(player, field)
 		} else if i == 0 {
-			str = "-"
+			lines[i] = "-"
 		}
-		if str == "" {
-			continue
-		}
+	}
 
+	// scrolling starts over when the text changes
+	if text := strings.Join(lines, "\n"); text != w.lastText {
+		w.lastText = text
+		w.textSince = time.Now()
+	}
+	elapsed := time.Since(w.textSince)
+
+	w.scrolling = false
+	for i, str := range lines {
 		c := w.colors[i]
 		if found && player.Status != "Playing" {
 			c = dimColor(c)
 		}
 
-		drawString(img,
-			w.frames[i],
-			fontByName(w.fonts[i]),
-			str,
-			w.dev.DPI,
-			-1,
-			c,
-			image.Pt(-1, -1))
+		if drawTicker(img, w.frames[i], fontByName(w.fonts[i]), str, w.dev.DPI, c, elapsed) {
+			w.scrolling = true
+		}
 	}
 
 	return w.render(w.dev, img)
@@ -143,10 +151,6 @@ func mprisField(p MediaPlayer, field string) string {
 		str, _, _ = strings.Cut(p.Name, ".")
 	}
 
-	runes := []rune(str)
-	if len(runes) > mprisMaxLineLength {
-		str = strings.TrimSpace(string(runes[:mprisMaxLineLength-1])) + "…"
-	}
 	return str
 }
 
