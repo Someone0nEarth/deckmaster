@@ -11,6 +11,7 @@ type RecentWindowWidget struct {
 	*ButtonWidget
 
 	window    uint8
+	selected  bool // show the window selected by the window actions instead
 	showTitle bool
 
 	lastID uint64
@@ -18,8 +19,10 @@ type RecentWindowWidget struct {
 
 // NewRecentWindowWidget returns a new RecentWindowWidget.
 func NewRecentWindowWidget(bw *BaseWidget, opts WidgetConfig) (*RecentWindowWidget, error) {
+	var selected bool
+	_ = ConfigValue(opts.Config["selected"], &selected)
 	var window int64
-	if err := ConfigValue(opts.Config["window"], &window); err != nil {
+	if err := ConfigValue(opts.Config["window"], &window); err != nil && !selected {
 		return nil, err
 	}
 	var showTitle bool
@@ -33,32 +36,42 @@ func NewRecentWindowWidget(bw *BaseWidget, opts WidgetConfig) (*RecentWindowWidg
 	return &RecentWindowWidget{
 		ButtonWidget: widget,
 		window:       uint8(window),
+		selected:     selected,
 		showTitle:    showTitle,
 	}, nil
 }
 
+// index returns which of the recent windows the widget shows.
+func (w *RecentWindowWidget) index() int {
+	if w.selected {
+		return selectedWindow
+	}
+	return int(w.window)
+}
+
 // RequiresUpdate returns true when the widget wants to be repainted.
 func (w *RecentWindowWidget) RequiresUpdate() bool {
-	if int(w.window) < len(recentWindows) {
-		return w.lastID != recentWindows[w.window].ID
+	if w.index() < len(recentWindows) {
+		return w.lastID != recentWindows[w.index()].ID
 	}
 
-	return w.BaseWidget.RequiresUpdate()
+	// the window it showed is gone
+	return w.lastID != 0 || w.BaseWidget.RequiresUpdate()
 }
 
 // Update renders the widget.
 func (w *RecentWindowWidget) Update() error {
 	img := image.NewRGBA(w.getMaxImageSize())
 
-	if int(w.window) < len(recentWindows) {
-		if w.lastID == recentWindows[w.window].ID {
+	if i := w.index(); i < len(recentWindows) {
+		if w.lastID == recentWindows[i].ID {
 			return nil
 		}
-		w.lastID = recentWindows[w.window].ID
+		w.lastID = recentWindows[i].ID
 
 		var name string
 		if w.showTitle {
-			name = recentWindows[w.window].Name
+			name = recentWindows[i].Name
 			runes := []rune(name)
 			if len(runes) > 10 {
 				name = string(runes[:10])
@@ -66,10 +79,11 @@ func (w *RecentWindowWidget) Update() error {
 		}
 
 		w.label = name
-		w.SetImage(recentWindows[w.window].Icon)
+		w.SetImage(recentWindows[i].Icon)
 		return w.ButtonWidget.Update()
 	}
 
+	w.lastID = 0
 	return w.render(w.dev, img)
 }
 
@@ -80,12 +94,12 @@ func (w *RecentWindowWidget) TriggerAction(hold bool) {
 		return
 	}
 
-	if int(w.window) < len(recentWindows) {
+	if i := w.index(); i < len(recentWindows) {
 		if hold {
-			_ = desktop.CloseWindow(recentWindows[w.window])
+			_ = desktop.CloseWindow(recentWindows[i])
 			return
 		}
 
-		_ = desktop.RequestActivation(recentWindows[w.window])
+		_ = desktop.RequestActivation(recentWindows[i])
 	}
 }

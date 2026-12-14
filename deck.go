@@ -306,6 +306,10 @@ func (d *Deck) triggerAction(dev *streamdeck.Device, index uint8, hold bool) {
 		if a.Mpris != "" {
 			controlMediaPlayer(a.Mpris)
 		}
+		if a.Window != "" {
+			executeWindowAction(a.Window)
+			d.updateWidgets()
+		}
 		if a.Device != "" {
 			switch {
 			case a.Device == "sleep":

@@ -221,7 +221,8 @@ activates the window.
 [keys.widget]
   id = "recentWindow"
   [keys.widget.config]
-    window = 1
+    window = 1 # 0 is the active window, 1 the one used before, ...
+    selected = true # optional, instead of window: follow the window actions
     showTitle = true # optional
 ```
 
@@ -404,6 +405,18 @@ Sends a command to a media player via MPRIS (needs D-Bus): `playpause`,
 Without further ado the player that is playing gets the command, or else the
 one that was used last. To pick a specific one append a part of its name:
 `mpris = "next:spotify"`.
+
+#### Switch between windows
+
+Goes through the recently used windows (`next`, `previous`) and switches to
+(`activate`) or closes (`close`) the selected one. A `recentWindow` widget with
+`selected = true` shows the selection, which starts at the previously used
+window.
+
+```toml
+[keys.action]
+  window = "next"
+```
 
 #### Trigger a dbus call
 

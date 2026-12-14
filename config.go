@@ -33,6 +33,7 @@ type ActionConfig struct {
 	Paste   string     `toml:"paste,omitempty"`
 	Device  string     `toml:"device,omitempty"`
 	Mpris   string     `toml:"mpris,omitempty"`
+	Window  string     `toml:"window,omitempty"`
 	DBus    DBusConfig `toml:"dbus,omitempty"`
 }
 
