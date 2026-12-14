@@ -117,6 +117,13 @@ Start `deckmaster` with the initial deck configuration you want to load:
 deckmaster -deck deck/main.deck
 ```
 
+While the screen is locked or the system is suspended the device sleeps (needs
+D-Bus). To keep it on:
+
+```bash
+deckmaster -session-sleep=false
+```
+
 You can control the brightness, in percent:
 
 ```bash
@@ -361,12 +368,21 @@ A list of available `keycodes` can be found here: [keycodes](https://github.com/
 
 ```toml
 [keys.action]
-  [dbus]
-    object = "object"
-    path = "path"
-    method = "method"
-    value = "value"
+  [keys.action.dbus]
+    bus = "session" # optional: "session" (default) or "system"
+    object = "org.freedesktop.Notifications"
+    path = "/org/freedesktop/Notifications"
+    method = "org.freedesktop.Notifications.Notify"
+    args = ["deckmaster", 0, "", "Hello", "from the deck", [], {}, 5000]
 ```
+
+`args` are the arguments of the method. Their D-Bus types are looked up from
+the service (introspection), so a plain number works for any integer type.
+Supported are the basic types, variants, arrays of those and dictionaries with
+string keys. If the service can't be introspected the types are guessed:
+integers are sent as `int32`, lists of strings as string arrays.
+
+Instead of `args` a single string argument can be given as `value = "..."`.
 
 #### Device actions
 

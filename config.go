@@ -17,10 +17,12 @@ import (
 
 // DBusConfig describes a dbus action.
 type DBusConfig struct {
-	Object string `toml:"object,omitempty"`
-	Path   string `toml:"path,omitempty"`
-	Method string `toml:"method,omitempty"`
-	Value  string `toml:"value,omitempty"`
+	Bus    string        `toml:"bus,omitempty"`
+	Object string        `toml:"object,omitempty"`
+	Path   string        `toml:"path,omitempty"`
+	Method string        `toml:"method,omitempty"`
+	Value  string        `toml:"value,omitempty"`
+	Args   []interface{} `toml:"args,omitempty"`
 }
 
 // ActionConfig describes an action that can be triggered.

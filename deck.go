@@ -13,7 +13,6 @@ import (
 	"time"
 
 	"github.com/atotto/clipboard"
-	"github.com/godbus/dbus"
 	"github.com/muesli/streamdeck"
 )
 
@@ -177,14 +176,6 @@ func emulateClipboard(text string) {
 	emulateKeyPress("29-47") // ctrl-v
 }
 
-// executes a dbus method.
-func executeDBusMethod(object, path, method, args string) {
-	call := dbusConn.Object(object, dbus.ObjectPath(path)).Call(method, 0, args)
-	if call.Err != nil {
-		fmt.Fprintf(os.Stderr, "dbus call failed: %s\n", call.Err)
-	}
-}
-
 // splitCommand splits a command line into the program and its arguments.
 // Arguments are separated by whitespace. Single and double quotes keep
 // whitespace within an argument, a backslash takes the next character
@@ -307,7 +298,7 @@ func (d *Deck) triggerAction(dev *streamdeck.Device, index uint8, hold bool) {
 			emulateClipboard(a.Paste)
 		}
 		if a.DBus.Method != "" {
-			executeDBusMethod(a.DBus.Object, a.DBus.Path, a.DBus.Method, a.DBus.Value)
+			executeDBusMethod(a.DBus)
 		}
 		if a.Exec != "" {
 			go executeCommand(a.Exec)

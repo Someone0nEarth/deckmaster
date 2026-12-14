@@ -12,7 +12,6 @@ import (
 	"time"
 
 	"github.com/bendahl/uinput"
-	"github.com/godbus/dbus"
 	"github.com/mitchellh/go-homedir"
 	"github.com/muesli/streamdeck"
 )
@@ -28,19 +27,19 @@ var (
 
 	deck *Deck
 
-	dbusConn *dbus.Conn
 	keyboard uinput.Keyboard
 	shutdown = make(chan error)
 
 	xorg          *Xorg
 	recentWindows []Window
 
-	deckFile   = flag.String("deck", "main.deck", "path to deck config file")
-	device     = flag.String("device", "", "which device to use (serial number)")
-	brightness = flag.Uint("brightness", 80, "brightness in percent")
-	sleep      = flag.String("sleep", "", "sleep timeout")
-	verbose    = flag.Bool("verbose", false, "verbose output")
-	version    = flag.Bool("version", false, "display version")
+	deckFile     = flag.String("deck", "main.deck", "path to deck config file")
+	device       = flag.String("device", "", "which device to use (serial number)")
+	brightness   = flag.Uint("brightness", 80, "brightness in percent")
+	sleep        = flag.String("sleep", "", "sleep timeout")
+	sessionSleep = flag.Bool("session-sleep", true, "sleep while the screen is locked or the system is suspended")
+	verbose      = flag.Bool("verbose", false, "verbose output")
+	version      = flag.Bool("version", false, "display version")
 )
 
 const (
@@ -78,7 +77,7 @@ func expandPath(base, path string) (string, error) {
 	return filepath.Abs(path)
 }
 
-func eventLoop(dev *streamdeck.Device, tch chan interface{}) error {
+func eventLoop(dev *streamdeck.Device, tch chan interface{}, sch chan SessionEvent) error {
 	sigs := make(chan os.Signal, 1)
 	signal.Notify(sigs, syscall.SIGINT, syscall.SIGTERM)
 
@@ -86,6 +85,10 @@ func eventLoop(dev *streamdeck.Device, tch chan interface{}) error {
 	signal.Notify(hup, syscall.SIGHUP)
 
 	var keyStates sync.Map
+
+	// why the session wants the device to sleep, and whether it is asleep
+	// because of that (and not on its own or by an action)
+	var locked, suspended, sleptBySession bool
 	keyTimestamps := make(map[uint8]time.Time)
 
 	kch, err := dev.ReadKeys()
@@ -155,6 +158,31 @@ func eventLoop(dev *streamdeck.Device, tch chan interface{}) error {
 
 			case ActiveWindowChangedEvent:
 				handleActiveWindowChanged(dev, event)
+			}
+
+		case e := <-sch:
+			if e.Suspend {
+				suspended = e.Active
+			} else {
+				locked = e.Active
+			}
+			verbosef("Session changed: screen locked %t, suspending %t", locked, suspended)
+
+			switch {
+			case (locked || suspended) && !dev.Asleep():
+				if err := dev.Sleep(); err != nil {
+					fmt.Fprintln(os.Stderr, "Can't put the device to sleep:", err)
+					continue
+				}
+				sleptBySession = true
+
+			case !locked && !suspended && sleptBySession:
+				sleptBySession = false
+				if dev.Asleep() {
+					if err := dev.Wake(); err != nil {
+						fmt.Fprintln(os.Stderr, "Can't wake the device:", err)
+					}
+				}
 			}
 
 		case err := <-shutdown:
@@ -324,10 +352,11 @@ func run() error {
 		return fmt.Errorf("Unable to initialize Stream Deck: %s", err)
 	}
 
-	// initialize dbus connection
-	dbusConn, err = dbus.SessionBus()
-	if err != nil {
-		return fmt.Errorf("Unable to connect to dbus: %s", err)
+	// initialize dbus connection and watch screen lock and suspend
+	initDBus()
+	var sch chan SessionEvent
+	if *sessionSleep {
+		sch = watchSession()
 	}
 
 	// initialize xorg connection and track window focus
@@ -357,7 +386,7 @@ func run() error {
 	}
 	deck.updateWidgets()
 
-	return eventLoop(dev, tch)
+	return eventLoop(dev, tch, sch)
 }
 
 func main() {
