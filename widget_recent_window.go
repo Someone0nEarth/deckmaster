@@ -13,7 +13,7 @@ type RecentWindowWidget struct {
 	window    uint8
 	showTitle bool
 
-	lastID uint32
+	lastID uint64
 }
 
 // NewRecentWindowWidget returns a new RecentWindowWidget.
@@ -75,17 +75,17 @@ func (w *RecentWindowWidget) Update() error {
 
 // TriggerAction gets called when a button is pressed.
 func (w *RecentWindowWidget) TriggerAction(hold bool) {
-	if xorg == nil {
-		fmt.Fprintln(os.Stderr, "xorg support is disabled!")
+	if desktop == nil {
+		fmt.Fprintln(os.Stderr, "Window tracking is disabled!")
 		return
 	}
 
 	if int(w.window) < len(recentWindows) {
 		if hold {
-			_ = xorg.CloseWindow(recentWindows[w.window])
+			_ = desktop.CloseWindow(recentWindows[w.window])
 			return
 		}
 
-		_ = xorg.RequestActivation(recentWindows[w.window])
+		_ = desktop.RequestActivation(recentWindows[w.window])
 	}
 }

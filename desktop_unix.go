@@ -31,24 +31,6 @@ type Xorg struct {
 	activeWindow Window
 }
 
-// ActiveWindowChangedEvent gets emitted when the active window changes.
-type ActiveWindowChangedEvent struct {
-	Window Window
-}
-
-// WindowClosedEvent gets emitted when a window gets closed.
-type WindowClosedEvent struct {
-	Window Window
-}
-
-// Window describes an X11 window.
-type Window struct {
-	ID    uint32
-	Class string
-	Name  string
-	Icon  image.Image
-}
-
 // Connect establishes a connection with an Xorg display.
 func Connect(display string) (*Xorg, error) {
 	var x Xorg
@@ -82,13 +64,15 @@ func Connect(display string) (*Xorg, error) {
 }
 
 // Close terminates the connection.
-func (x Xorg) Close() {
+func (x *Xorg) Close() {
 	x.util.Conn().Close()
 	x.conn.Close()
 }
 
 // TrackWindows monitors the active window.
-func (x *Xorg) TrackWindows(ch chan interface{}, timeout time.Duration) {
+func (x *Xorg) TrackWindows(ch chan interface{}) {
+	timeout := time.Second
+
 	if win, ok := x.window(); ok {
 		x.activeWindow = win
 
@@ -112,7 +96,7 @@ func (x *Xorg) TrackWindows(ch chan interface{}, timeout time.Duration) {
 				case xproto.DestroyNotifyEvent:
 					ch <- WindowClosedEvent{
 						Window: Window{
-							ID: uint32(e.Window),
+							ID: uint64(e.Window),
 						},
 					}
 
@@ -151,12 +135,12 @@ func (x Xorg) ActiveWindow() Window {
 }
 
 // RequestActivation requests a window to be focused.
-func (x Xorg) RequestActivation(w Window) error {
+func (x *Xorg) RequestActivation(w Window) error {
 	return ewmh.ActiveWindowReq(x.util, xproto.Window(w.ID))
 }
 
 // CloseWindow closes a window.
-func (x Xorg) CloseWindow(w Window) error {
+func (x *Xorg) CloseWindow(w Window) error {
 	return ewmh.CloseWindow(x.util, xproto.Window(w.ID))
 }
 
@@ -241,7 +225,7 @@ func (x Xorg) window() (Window, bool) {
 	x.spy(id)
 
 	return Window{
-		ID:    uint32(id),
+		ID:    uint64(id),
 		Class: class,
 		Name:  name,
 		Icon:  icon,

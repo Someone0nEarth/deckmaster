@@ -30,7 +30,7 @@ var (
 	keyboard uinput.Keyboard
 	shutdown = make(chan error)
 
-	xorg          *Xorg
+	desktop       Desktop
 	recentWindows []Window
 
 	deckFile     = flag.String("deck", "main.deck", "path to deck config file")
@@ -359,15 +359,12 @@ func run() error {
 		sch = watchSession()
 	}
 
-	// initialize xorg connection and track window focus
+	// connect to the desktop and track window focus
 	tch := make(chan interface{})
-	xorg, err = Connect(os.Getenv("DISPLAY"))
-	if err == nil {
-		defer xorg.Close()
-		xorg.TrackWindows(tch, time.Second)
-	} else {
-		fmt.Fprintf(os.Stderr, "Could not connect to X server: %s\n", err)
-		fmt.Fprintln(os.Stderr, "Tracking window manager will be disabled!")
+	desktop = connectDesktop()
+	if desktop != nil {
+		defer desktop.Close()
+		desktop.TrackWindows(tch)
 	}
 
 	// initialize virtual keyboard

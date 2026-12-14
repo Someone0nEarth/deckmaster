@@ -203,7 +203,16 @@ A simple button that can display an image and/or a label.
 
 If `flatten` is `true` all opaque pixels of the icon will have the color `color`.
 
-#### Recent Window (requires X11)
+#### Recent Window (requires X11 or GNOME)
+
+On Wayland other applications' windows are out of reach for deckmaster. For
+GNOME there is a small Shell extension in `gnome-extension/` that tells
+deckmaster about them: copy its folder to
+`~/.local/share/gnome-shell/extensions/`, log in again and enable it with
+`gnome-extensions enable deckmaster-windows@Someone0nEarth-on-github`. Without
+it (and on other Wayland desktops) only X11 windows running via XWayland are
+seen.
+
 
 Displays the icon of a recently used window/application. Pressing the button
 activates the window.

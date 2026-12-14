@@ -1,0 +1,7 @@
+{
+  "uuid": "deckmaster-windows@Someone0nEarth-on-github",
+  "name": "Deckmaster Windows",
+  "description": "Tells deckmaster which window is active, so the Stream Deck can show and switch recently used windows on Wayland. Exposes the active window on the session D-Bus and lets deckmaster activate and close windows.",
+  "shell-version": ["45", "46", "47", "48", "49", "50"],
+  "url": "https://github.com/Someone0nEarth/deckmaster"
+}
