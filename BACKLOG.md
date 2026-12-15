@@ -2,26 +2,26 @@
 
 ## The build needs a local streamdeck fork
 
-`go.mod` requires `github.com/muesli/streamdeck v0.4.0`, which has no Stream
-Deck Plus support at all — that tag resolves to commit `c8c6e76`, whose
-product-ID list ends at the XL. deckmaster calls `Holdable`,
-`SetTouchScreenSegmentImage`, `ScreenSegmentWidth`, `ScreenSegmentHeight` and
-`ScreenDPI`, none of which exist there.
+Upstream's `github.com/muesli/streamdeck v0.4.0` has no Stream Deck Plus support
+at all — that tag resolves to commit `c8c6e76`, whose product-ID list ends at
+the XL. deckmaster calls `Holdable`, `SetTouchScreenSegmentImage`,
+`ScreenSegmentWidth`, `ScreenSegmentHeight` and `ScreenDPI`, none of which exist
+there.
 
-Those APIs live on the fork `github.com/Someone0nEarth/streamdeck`, branch
-`streamdeck-plus`. A `go.work` wires the two together:
+Those APIs live on the fork `github.com/Someone0nEarth/streamdeck`. Since
+2026-12-15 the branch `desktop` of both repositories is where development
+happens, and its `go.mod` carries
 
 ```
-use (
-	.
-	../streamdeck
-)
+replace github.com/muesli/streamdeck => ../streamdeck
 ```
 
-It is git-ignored and holds a relative path, so it works on any machine that
-checks the two repositories out side by side — but it does have to be recreated
-per checkout, since it is not committed. `go.mod` stays untouched, which keeps
-the door open for sending this upstream as a pull request.
+so the two repositories have to be checked out side by side; CI clones the
+library next to the checkout for that. The earlier wiring through a git-ignored
+`go.work` is gone: a fresh clone and CI could not build with it.
+
+The `replace` line has to come out again on any branch that is sent upstream as
+a pull request.
 
 ## Open: the fork's branch was never merged upstream
 
@@ -76,13 +76,27 @@ only consumer is freetype's point-size-to-pixel conversion, which takes one
 scalar. A second field could never be read, and would be dead public API in
 perpetuity. The surviving `ScreenDPI` is the average of the two, 184.
 
-## Untested against hardware
+## Tested against hardware
 
-The Stream Deck Plus code compiles but has not run against a device since the
-fork's API changed. Watch the brightness widget's touch-screen path: it now
-feeds a single `ScreenDPI` into a layout that used to receive the vertical-only
-DPI, so text there is sized against 184 instead of 181 — under two percent, and
-the fit-to-box logic absorbs most of it, but only the device settles it.
+Since 2026-12-14 the `desktop` branch runs against a Stream Deck Plus (firmware
+2.0.3.5): keys, knobs with one event per tick, touch, long touch, the touch
+screen segments, reconnect after unplugging, sleep on screen lock. Sleep and
+wake around a system suspend have not been tried.
+
+The brightness widget draws on its segment, but nobody compared its text size
+with the state before the single `ScreenDPI`.
+
+## Go 1.26 is the floor
+
+Both forks require Go 1.26 since 2026-12-15, because `golang.org/x/image`
+v0.49.0 does. For the library that is a burden on its importers; lower it on a
+branch meant for upstream by pinning an older `x/image`.
+
+## Open: the GNOME Shell extension has no release channel
+
+`gnome-extension/` is copied by hand (or by the setup repository's install
+script) to `~/.local/share/gnome-shell/extensions/`. On Wayland the shell only
+finds a new or changed extension after the next login.
 
 ## Optional: lint debt in widget_brightness.go
 

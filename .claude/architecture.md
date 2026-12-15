@@ -22,8 +22,8 @@ The constructor switch in `widget.go` is the single source of truth for the `id`
 values a deck config may use.
 
 An **action** is declarative config, not widget code: run a command, emulate key
-presses, paste via the clipboard, call a dbus method, switch to another deck, or
-drive the device itself. All of them are dispatched centrally in `deck.go` off
+presses, paste via the clipboard, call a dbus method, control a media player,
+switch between windows, switch to another deck, or drive the device itself. All of them are dispatched centrally in `deck.go` off
 the key's config. Keep widgets render-only; give one a press hook only when it
 has to react to the press itself.
 
@@ -39,7 +39,7 @@ Two layout engines coexist:
 - `layouts.go` — frame-based. Splits a key into rectangles, evenly or from the
   config's layout string, and each frame is drawn independently.
 - `widget_layout.go` with `widget_element.go` — element/segment-based. A widget
-  declares icon, text, bar and blank segments; the engine sizes and places them
+  declares icon, text, scrolling text, bar and blank segments; the engine sizes and places them
   for a key or for a touch-screen segment.
 
 Only the element-based engine handles touch-screen segments. Prefer it for new
@@ -82,17 +82,17 @@ size, DPI, rows, columns and touch-screen geometry all come from the device it
 reports — never hardcode them, they differ per Stream Deck model.
 
 That library is not the released upstream one. Touch-screen and dial support
-exists only on a fork, wired in through a git-ignored Go workspace file that
-each checkout has to recreate, so the version `go.mod` names is not the version
-that gets built. `BACKLOG.md` carries the current state.
+exists only on a fork, which `go.mod` replaces the upstream module with: a
+checkout of it has to sit next to this repository. `BACKLOG.md` carries the
+current state.
 
-Go 1.17 is the floor (`go.mod`, and CI builds against it).
+Go 1.26 is the floor (`go.mod`, and CI builds against it).
 
 ## Build, run, test
 
 ```bash
 go build
-go test ./...         # no test files exist yet
+go test ./...         # some tests talk to the D-Bus session bus and skip without one
 golangci-lint run     # .golangci.yml — .golangci-soft.yml is the advisory set
 ```
 
