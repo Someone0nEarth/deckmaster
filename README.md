@@ -319,8 +319,7 @@ respective names can be found [here](https://github.com/muesli/deckmaster/tree/m
 
 A widget that displays what a media player is playing (via MPRIS). It gets
 repainted when the player changes its state and is dimmed while the player is
-paused. Pressing it toggles play/pause, holding it skips to the next track,
-unless you configure other actions.
+paused. To control the player with it, give the key an `mpris` action.
 
 ```toml
 [keys.widget]

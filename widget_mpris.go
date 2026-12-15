@@ -7,9 +7,7 @@ import (
 	"time"
 )
 
-// MprisWidget is a widget displaying what a media player is playing. Pressing
-// it toggles play/pause, holding it skips to the next track (unless other
-// actions are configured).
+// MprisWidget is a widget displaying what a media player is playing.
 type MprisWidget struct {
 	*BaseWidget
 
@@ -122,16 +120,6 @@ func (w *MprisWidget) Update() error {
 	}
 
 	return w.render(w.dev, img)
-}
-
-// TriggerAction gets called when the button is pressed and no action is
-// configured for it.
-func (w *MprisWidget) TriggerAction(hold bool) {
-	command := "playpause"
-	if hold {
-		command = "next"
-	}
-	controlMediaPlayer(command + ":" + w.player)
 }
 
 // mprisField returns the text of a field ("title", "artist", "album",
