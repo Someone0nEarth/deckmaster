@@ -14,14 +14,19 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Install Go
-        uses: actions/setup-go@v4
+        uses: actions/setup-go@v7
         with:
           go-version: ^1
 
-      - uses: actions/checkout@v3
+      - uses: actions/checkout@v7
+
+      - name: Check out the streamdeck fork next to this repository
+        run: git clone --depth 1 --branch desktop "https://github.com/${{ github.repository_owner }}/streamdeck.git" ../streamdeck
+
       - name: golangci-lint
-        uses: golangci/golangci-lint-action@v3
+        uses: golangci/golangci-lint-action@v9
         with:
+          version: v2.16.0
           # Optional: golangci-lint command line arguments.
           args: --config .golangci-soft.yml --issues-exit-code=0
           # Optional: show only new issues if it's a pull request. The default value is `false`.

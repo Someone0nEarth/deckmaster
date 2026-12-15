@@ -118,11 +118,12 @@ func (l *ButtonLayout) calculateIconSize(maxHeight uint, maxWidth uint) uint {
 }
 
 func calculateIconSizeRatio(numberOfInfoSegments uint) float64 {
-	if numberOfInfoSegments == 0 {
+	switch numberOfInfoSegments {
+	case 0:
 		return 1.0
-	} else if numberOfInfoSegments == 1 {
+	case 1:
 		return 0.66
-	} else {
+	default:
 		return math.Round(1.0/float64(numberOfInfoSegments)*100) / 100
 	}
 }

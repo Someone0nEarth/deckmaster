@@ -349,7 +349,7 @@ func run() error {
 		defer closeDevice(dev)
 	}
 	if err != nil {
-		return fmt.Errorf("Unable to initialize Stream Deck: %s", err)
+		return fmt.Errorf("unable to initialize Stream Deck: %s", err)
 	}
 
 	// initialize dbus connection and watch screen lock and suspend
@@ -379,7 +379,7 @@ func run() error {
 	// load deck
 	deck, err = LoadDeck(dev, ".", *deckFile)
 	if err != nil {
-		return fmt.Errorf("Can't load deck: %s", err)
+		return fmt.Errorf("can't load deck: %s", err)
 	}
 	deck.updateWidgets()
 

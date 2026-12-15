@@ -12,12 +12,15 @@ jobs:
       GO111MODULE: "on"
     steps:
       - name: Install Go
-        uses: actions/setup-go@v4
+        uses: actions/setup-go@v7
         with:
           go-version: ${{ matrix.go-version }}
 
       - name: Checkout code
-        uses: actions/checkout@v3
+        uses: actions/checkout@v7
+
+      - name: Check out the streamdeck fork next to this repository
+        run: git clone --depth 1 --branch desktop "https://github.com/${{ github.repository_owner }}/streamdeck.git" ../streamdeck
 
       - name: Download Go modules
         run: go mod download

@@ -173,5 +173,5 @@ func mprisField(player MediaPlayer, field string) string {
 func dimColor(original color.Color) color.Color {
 	red, green, blue, alpha := original.RGBA()
 	// RGBA returns 16 bit values in 32 bits
-	return color.RGBA64{uint16(red / 2), uint16(green / 2), uint16(blue / 2), uint16(alpha)} //nolint:gosec
+	return color.RGBA64{uint16(red / 2), uint16(green / 2), uint16(blue / 2), uint16(alpha)}
 }

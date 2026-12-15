@@ -186,13 +186,14 @@ func (s *textSegment) draw(element *WidgetElement) {
 	var x int
 	centerHorizontally := false
 
-	if s.alignmentX == 0 {
+	switch s.alignmentX {
+	case 0:
 		x = 0
 		//TODO Already calculate the centered x coor, using actualWidth, here (and not later in drawString)
 		centerHorizontally = true
-	} else if s.alignmentX == -1 {
+	case -1:
 		x = 0
-	} else {
+	default:
 		x = int(element.width()) - actualWidth
 	}
 
