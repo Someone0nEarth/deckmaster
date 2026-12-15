@@ -48,16 +48,27 @@ widgets, and for anything that has to render to both a key and a screen segment.
 ## Runtime
 
 `main.go` holds process state as package-level singletons (active deck, dbus
-connection, virtual keyboard, X11 connection, recent-window list, parsed flags)
-and runs a single event loop: a periodic tick that repaints the widgets asking
-for it, key events from the device (short versus long press decided by a hold
-threshold), X11 window events, SIGHUP to reload the deck config, and a shutdown
-channel that fatal errors are posted to rather than panicking.
+connection, virtual keyboard, desktop connection, recent-window list, parsed
+flags) and runs a single event loop: a periodic tick that repaints the widgets
+asking for it, key events from the device (short versus long press decided by a
+hold threshold), window events from the desktop, SIGHUP to reload the deck
+config, and a shutdown channel that fatal errors are posted to rather than
+panicking.
 
-Degrade, don't abort: no X server or no access to uinput disables window tracking
-or key emulation with a message on stderr and the program runs on. Only device
-init and the initial deck load are hard failures. Fonts are the exception — they
-load at init and a failure exits.
+Window tracking sits behind an interface in `desktop.go`, and the kind
+of session alone picks the implementation: the X server in an X11 session, the
+GNOME Shell extension from `gnome-extension/` on Wayland. The two are never
+mixed — under Wayland the X server only knows the XWayland windows, a subset of
+what the extension reports, under IDs of its own. The extension owns a D-Bus
+name while it is enabled, and the backend follows that name, so the extension
+may start after deckmaster and come and go while it runs. A desktop tells the
+event loop whenever it starts or stops reporting windows; the recent-window list
+is emptied on every such change.
+
+Degrade, don't abort: no way to track windows or no access to uinput disables
+window tracking or key emulation with a message on stderr and the program runs
+on. Only device init and the initial deck load are hard failures. Fonts are the
+exception — they load at init and a failure exits.
 
 The brightness flag is the authoritative brightness value at runtime: device
 actions write it back and the brightness widget reads it. Nothing reads the value
@@ -65,7 +76,7 @@ back from the hardware.
 
 ## Platform constraints
 
-Linux only. X11 window tracking is behind a build tag, and key emulation needs
+Linux only. Window tracking is behind a build tag, and key emulation needs
 `/dev/uinput`. Device access goes through the streamdeck library: per-key image
 size, DPI, rows, columns and touch-screen geometry all come from the device it
 reports — never hardcode them, they differ per Stream Deck model.

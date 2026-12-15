@@ -1,3 +1,6 @@
+//go:build linux
+// +build linux
+
 package main
 
 import (
@@ -5,135 +8,154 @@ import (
 	"fmt"
 	"image"
 	"image/png"
+	"os"
 
 	"github.com/godbus/dbus/v5"
 )
 
-// The GNOME Shell extension in gnome-extension/ exports this interface on the
-// connection of the shell.
+// The GNOME Shell extension in gnome-extension/ owns this bus name while it is
+// enabled and exports the interface below.
 const (
-	gnomeBusName   = "org.gnome.Shell"
+	gnomeBusName   = "com.github.deckmaster.Windows"
 	gnomePath      = "/com/github/deckmaster/Windows"
 	gnomeInterface = "com.github.deckmaster.Windows"
 
-	// size the window icons are requested in
 	gnomeIconSize = 144
+
+	nameOwnerChangedSignal = "org.freedesktop.DBus.NameOwnerChanged"
 )
 
 // Gnome provides an interface to a GNOME session via the deckmaster GNOME
-// Shell extension. It works on Wayland, where the windows of other
-// applications can't be accessed otherwise.
+// Shell extension. On Wayland the windows of other applications can't be
+// reached any other way.
 type Gnome struct {
 	conn    *dbus.Conn
 	busName string
-	obj     dbus.BusObject
+	windows dbus.BusObject
 	signals chan *dbus.Signal
 }
 
-// ConnectGnome establishes a connection with the GNOME Shell extension.
-func ConnectGnome(conn *dbus.Conn) (*Gnome, error) {
-	return connectGnome(conn, gnomeBusName)
+// NewGnome returns the desktop of a GNOME session. The extension does not have
+// to be running yet.
+func NewGnome(conn *dbus.Conn) *Gnome {
+	return newGnome(conn, gnomeBusName)
 }
 
-func connectGnome(conn *dbus.Conn, busName string) (*Gnome, error) {
-	if conn == nil {
-		return nil, fmt.Errorf("not connected to the session bus")
-	}
-
-	g := &Gnome{
+func newGnome(conn *dbus.Conn, busName string) *Gnome {
+	return &Gnome{
 		conn:    conn,
 		busName: busName,
-		obj:     conn.Object(busName, gnomePath),
+		windows: conn.Object(busName, gnomePath),
+		signals: make(chan *dbus.Signal, 16),
 	}
-	// fails if the extension is not installed or not enabled
-	if _, err := g.activeWindow(); err != nil {
-		return nil, err
-	}
-	return g, nil
 }
 
 // Close stops tracking the windows.
 func (g *Gnome) Close() {
-	if g.signals == nil {
-		return
+	for _, options := range g.matchOptions() {
+		_ = g.conn.RemoveMatchSignal(options...)
 	}
-	_ = g.conn.RemoveMatchSignal(g.matchOptions()...)
 	g.conn.RemoveSignal(g.signals)
 	close(g.signals)
-	g.signals = nil
 }
 
-func (g *Gnome) matchOptions() []dbus.MatchOption {
-	return []dbus.MatchOption{
-		dbus.WithMatchObjectPath(gnomePath),
-		dbus.WithMatchInterface(gnomeInterface),
+func (g *Gnome) matchOptions() [][]dbus.MatchOption {
+	return [][]dbus.MatchOption{
+		{
+			dbus.WithMatchObjectPath(gnomePath),
+			dbus.WithMatchInterface(gnomeInterface),
+		},
+		{
+			dbus.WithMatchInterface("org.freedesktop.DBus"),
+			dbus.WithMatchMember("NameOwnerChanged"),
+			dbus.WithMatchArg(0, g.busName),
+		},
 	}
 }
 
-// TrackWindows monitors the active window.
-func (g *Gnome) TrackWindows(ch chan interface{}) {
-	g.signals = make(chan *dbus.Signal, 16)
+// TrackWindows monitors the extension and the windows it reports. The
+// extension may appear and vanish at any time: it gets enabled later, or the
+// shell restarts.
+func (g *Gnome) TrackWindows(events chan interface{}) {
 	g.conn.Signal(g.signals)
-	if err := g.conn.AddMatchSignal(g.matchOptions()...); err != nil {
-		verbosef("Can't watch the windows: %s", err)
+	for _, options := range g.matchOptions() {
+		if err := g.conn.AddMatchSignal(options...); err != nil {
+			verbosef("Can't watch the windows: %s", err)
+		}
 	}
 
-	signals := g.signals
 	go func() {
-		if win, err := g.activeWindow(); err == nil && win.ID != 0 {
-			win.Icon = g.icon(win.ID)
-			ch <- ActiveWindowChangedEvent{Window: win}
+		var running bool
+		if err := g.conn.BusObject().Call("org.freedesktop.DBus.NameHasOwner", 0, g.busName).Store(&running); err != nil {
+			verbosef("Can't look for the GNOME Shell extension: %s", err)
 		}
+		g.announce(events, running)
 
-		for s := range signals {
-			if s.Path != gnomePath {
-				continue
-			}
-
-			switch s.Name {
-			case gnomeInterface + ".ActiveWindowChanged":
-				var win Window
-				if err := dbus.Store(s.Body, &win.ID, &win.Class, &win.Name); err != nil {
+		for signal := range g.signals {
+			switch signal.Name {
+			case nameOwnerChangedSignal:
+				var name, previousOwner, owner string
+				if err := dbus.Store(signal.Body, &name, &previousOwner, &owner); err != nil || name != g.busName {
 					continue
 				}
-				win.Icon = g.icon(win.ID)
-				ch <- ActiveWindowChangedEvent{Window: win}
+				g.announce(events, owner != "")
+
+			case gnomeInterface + ".ActiveWindowChanged":
+				var window Window
+				if err := dbus.Store(signal.Body, &window.ID, &window.Class, &window.Name); err != nil {
+					continue
+				}
+				window.Icon = g.icon(window.ID)
+				events <- ActiveWindowChangedEvent{Window: window}
 
 			case gnomeInterface + ".WindowClosed":
 				var id uint64
-				if err := dbus.Store(s.Body, &id); err != nil {
+				if err := dbus.Store(signal.Body, &id); err != nil {
 					continue
 				}
-				ch <- WindowClosedEvent{Window: Window{ID: id}}
+				events <- WindowClosedEvent{Window: Window{ID: id}}
 			}
 		}
 	}()
 }
 
+// announce reports whether the extension is running, and the window that is
+// active when it starts.
+func (g *Gnome) announce(events chan interface{}, running bool) {
+	events <- WindowSourceChangedEvent{Available: running}
+	if !running {
+		fmt.Fprintln(os.Stderr, "The deckmaster GNOME Shell extension is not running: windows can't be tracked until it is")
+		return
+	}
+
+	var window Window
+	err := g.windows.Call(gnomeInterface+".ActiveWindow", 0).Store(&window.ID, &window.Class, &window.Name)
+	// the extension reports ID 0 while no window has the focus
+	if err != nil || window.ID == 0 {
+		return
+	}
+	window.Icon = g.icon(window.ID)
+	events <- ActiveWindowChangedEvent{Window: window}
+}
+
 // RequestActivation requests a window to be focused.
-func (g *Gnome) RequestActivation(w Window) error {
-	return g.obj.Call(gnomeInterface+".Activate", 0, w.ID).Err
+func (g *Gnome) RequestActivation(window Window) error {
+	return g.windows.Call(gnomeInterface+".Activate", 0, window.ID).Err
 }
 
 // CloseWindow closes a window.
-func (g *Gnome) CloseWindow(w Window) error {
-	return g.obj.Call(gnomeInterface+".Close", 0, w.ID).Err
+func (g *Gnome) CloseWindow(window Window) error {
+	return g.windows.Call(gnomeInterface+".Close", 0, window.ID).Err
 }
 
-func (g *Gnome) activeWindow() (Window, error) {
-	var win Window
-	err := g.obj.Call(gnomeInterface+".ActiveWindow", 0).Store(&win.ID, &win.Class, &win.Name)
-	return win, err
-}
-
-// icon returns the icon of the window's application. If there is none an
-// empty image is returned, so the widget still shows the title.
+// icon returns the icon of the window's application. An application without
+// icon gets a transparent one, so the widget still shows the title.
 func (g *Gnome) icon(id uint64) image.Image {
 	var data []byte
-	err := g.obj.Call(gnomeInterface+".Icon", 0, id, uint32(gnomeIconSize)).Store(&data)
+	err := g.windows.Call(gnomeInterface+".Icon", 0, id, uint32(gnomeIconSize)).Store(&data)
 	if err == nil && len(data) > 0 {
-		if img, err := png.Decode(bytes.NewReader(data)); err == nil {
-			return img
+		if icon, err := png.Decode(bytes.NewReader(data)); err == nil {
+			return icon
 		}
 	}
 	return image.NewRGBA(image.Rect(0, 0, 1, 1))

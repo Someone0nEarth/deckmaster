@@ -73,17 +73,18 @@ func (x *Xorg) Close() {
 func (x *Xorg) TrackWindows(ch chan interface{}) {
 	timeout := time.Second
 
-	if win, ok := x.window(); ok {
+	win, ok := x.window()
+	if ok {
 		x.activeWindow = win
-
-		if ch != nil {
-			go func() {
-				ch <- ActiveWindowChangedEvent{
-					Window: win,
-				}
-			}()
-		}
 	}
+	go func() {
+		ch <- WindowSourceChangedEvent{Available: true}
+		if ok {
+			ch <- ActiveWindowChangedEvent{
+				Window: win,
+			}
+		}
+	}()
 
 	events := make(chan xgb.Event, 1)
 	go x.waitForEvent(events)

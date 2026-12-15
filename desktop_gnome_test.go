@@ -1,124 +1,226 @@
+//go:build linux
+// +build linux
+
 package main
 
 import (
 	"bytes"
+	"fmt"
 	"image"
 	"image/png"
+	"os"
 	"testing"
 	"time"
 
 	"github.com/godbus/dbus/v5"
 )
 
-// fakeShell stands in for the GNOME Shell extension.
-type fakeShell struct {
+const (
+	fakeWindowID    = uint64(7)
+	fakeWindowClass = "firefox"
+	fakeWindowTitle = "Start page"
+)
+
+// fakeExtension stands in for the GNOME Shell extension.
+type fakeExtension struct {
 	activated chan uint64
 	closed    chan uint64
 }
 
-func (f *fakeShell) ActiveWindow() (uint64, string, string, *dbus.Error) {
-	return 7, "firefox", "Start page", nil
+func (f *fakeExtension) ActiveWindow() (uint64, string, string, *dbus.Error) {
+	return fakeWindowID, fakeWindowClass, fakeWindowTitle, nil
 }
 
-func (f *fakeShell) Icon(id uint64, size uint32) ([]byte, *dbus.Error) {
-	if id != 7 {
+func (f *fakeExtension) Icon(id uint64, size uint32) ([]byte, *dbus.Error) {
+	if id != fakeWindowID {
 		return []byte{}, nil
 	}
-	var buf bytes.Buffer
-	_ = png.Encode(&buf, image.NewRGBA(image.Rect(0, 0, int(size), int(size))))
-	return buf.Bytes(), nil
+	var encoded bytes.Buffer
+	_ = png.Encode(&encoded, image.NewRGBA(image.Rect(0, 0, int(size), int(size))))
+	return encoded.Bytes(), nil
 }
 
-func (f *fakeShell) Activate(id uint64) *dbus.Error {
+func (f *fakeExtension) Activate(id uint64) *dbus.Error {
 	f.activated <- id
 	return nil
 }
 
-func (f *fakeShell) Close(id uint64) *dbus.Error {
+func (f *fakeExtension) Close(id uint64) *dbus.Error {
 	f.closed <- id
 	return nil
 }
 
-func TestGnomeDesktop(t *testing.T) {
-	// the "shell" and deckmaster use connections of their own
+// gnomeFixture is a tracked GNOME desktop whose extension the test controls.
+type gnomeFixture struct {
+	test      *testing.T
+	shell     *dbus.Conn
+	busName   string
+	extension *fakeExtension
+	desktop   Desktop
+	events    chan interface{}
+}
+
+// newGnomeFixture starts tracking while the extension is not running yet.
+func newGnomeFixture(test *testing.T) *gnomeFixture {
 	shell, err := dbus.ConnectSessionBus()
 	if err != nil {
-		t.Skip("no session bus")
+		test.Skip("no session bus")
 	}
-	defer shell.Close() //nolint:errcheck
-	client, err := dbus.ConnectSessionBus()
+	deckmaster, err := dbus.ConnectSessionBus()
 	if err != nil {
+		test.Fatal(err)
+	}
+
+	fixture := &gnomeFixture{
+		test:    test,
+		shell:   shell,
+		busName: fmt.Sprintf("com.github.deckmaster.WindowsTest%d", os.Getpid()),
+		extension: &fakeExtension{
+			activated: make(chan uint64, 1),
+			closed:    make(chan uint64, 1),
+		},
+		events: make(chan interface{}, 8),
+	}
+	if err := shell.Export(fixture.extension, gnomePath, gnomeInterface); err != nil {
+		test.Fatal(err)
+	}
+
+	fixture.desktop = newGnome(deckmaster, fixture.busName)
+	fixture.desktop.TrackWindows(fixture.events)
+	test.Cleanup(func() {
+		fixture.desktop.Close()
+		_ = deckmaster.Close()
+		_ = shell.Close()
+	})
+
+	return fixture
+}
+
+func (f *gnomeFixture) enableExtension() {
+	reply, err := f.shell.RequestName(f.busName, dbus.NameFlagDoNotQueue)
+	if err != nil || reply != dbus.RequestNameReplyPrimaryOwner {
+		f.test.Fatalf("can't own %s: %v, %v", f.busName, reply, err)
+	}
+}
+
+func (f *gnomeFixture) disableExtension() {
+	if _, err := f.shell.ReleaseName(f.busName); err != nil {
+		f.test.Fatal(err)
+	}
+}
+
+func (f *gnomeFixture) nextEvent() interface{} {
+	select {
+	case event := <-f.events:
+		return event
+	case <-time.After(2 * time.Second):
+		f.test.Fatal("no event")
+		return nil
+	}
+}
+
+func TestGnome_ExtensionNotRunning(t *testing.T) {
+	fixture := newGnomeFixture(t)
+
+	event := fixture.nextEvent()
+	if event != (WindowSourceChangedEvent{Available: false}) {
+		t.Errorf("got %+v", event)
+	}
+}
+
+func TestGnome_ExtensionStartsLater(t *testing.T) {
+	fixture := newGnomeFixture(t)
+	fixture.nextEvent()
+
+	fixture.enableExtension()
+
+	if event := fixture.nextEvent(); event != (WindowSourceChangedEvent{Available: true}) {
+		t.Fatalf("got %+v", event)
+	}
+	active, isActiveWindow := fixture.nextEvent().(ActiveWindowChangedEvent)
+	if !isActiveWindow {
+		t.Fatalf("got %+v", active)
+	}
+	window := active.Window
+	if window.ID != fakeWindowID || window.Class != fakeWindowClass || window.Name != fakeWindowTitle {
+		t.Errorf("got %+v", window)
+	}
+	if window.Icon.Bounds().Dx() != gnomeIconSize {
+		t.Errorf("icon is %d pixels wide", window.Icon.Bounds().Dx())
+	}
+}
+
+func TestGnome_ExtensionStops(t *testing.T) {
+	fixture := newGnomeFixture(t)
+	fixture.nextEvent()
+	fixture.enableExtension()
+	fixture.nextEvent()
+	fixture.nextEvent()
+
+	fixture.disableExtension()
+
+	if event := fixture.nextEvent(); event != (WindowSourceChangedEvent{Available: false}) {
+		t.Errorf("got %+v", event)
+	}
+}
+
+func TestGnome_WindowWithoutIconGetsFocus(t *testing.T) {
+	fixture := newGnomeFixture(t)
+	fixture.nextEvent()
+	fixture.enableExtension()
+	fixture.nextEvent()
+	fixture.nextEvent()
+
+	windowWithoutIcon := uint64(9)
+	if err := fixture.shell.Emit(gnomePath, gnomeInterface+".ActiveWindowChanged", windowWithoutIcon, "ptyxis", "Terminal"); err != nil {
 		t.Fatal(err)
 	}
-	defer client.Close() //nolint:errcheck
 
-	if _, err := connectGnome(client, shell.Names()[0]); err == nil {
-		t.Fatal("extension is missing: want an error")
+	active, isActiveWindow := fixture.nextEvent().(ActiveWindowChangedEvent)
+	if !isActiveWindow {
+		t.Fatalf("got %+v", active)
 	}
+	window := active.Window
+	if window.ID != windowWithoutIcon || window.Class != "ptyxis" || window.Name != "Terminal" {
+		t.Errorf("got %+v", window)
+	}
+	if window.Icon == nil {
+		t.Error("got no placeholder icon")
+	}
+}
 
-	fake := &fakeShell{activated: make(chan uint64, 1), closed: make(chan uint64, 1)}
-	if err := shell.Export(fake, gnomePath, gnomeInterface); err != nil {
+func TestGnome_WindowGetsClosed(t *testing.T) {
+	fixture := newGnomeFixture(t)
+	fixture.nextEvent()
+	fixture.enableExtension()
+	fixture.nextEvent()
+	fixture.nextEvent()
+
+	if err := fixture.shell.Emit(gnomePath, gnomeInterface+".WindowClosed", fakeWindowID); err != nil {
 		t.Fatal(err)
 	}
 
-	g, err := connectGnome(client, shell.Names()[0])
-	if err != nil {
+	closed, isWindowClosed := fixture.nextEvent().(WindowClosedEvent)
+	if !isWindowClosed || closed.Window.ID != fakeWindowID {
+		t.Errorf("got %+v", closed)
+	}
+}
+
+func TestGnome_ActivateAndCloseReachTheExtension(t *testing.T) {
+	fixture := newGnomeFixture(t)
+	fixture.enableExtension()
+
+	if err := fixture.desktop.RequestActivation(Window{ID: fakeWindowID}); err != nil {
 		t.Fatal(err)
 	}
-	var desktop Desktop = g
-	defer desktop.Close()
-
-	events := make(chan interface{}, 4)
-	desktop.TrackWindows(events)
-
-	next := func() interface{} {
-		select {
-		case e := <-events:
-			return e
-		case <-time.After(2 * time.Second):
-			t.Fatal("no event")
-			return nil
-		}
+	if activated := <-fixture.extension.activated; activated != fakeWindowID {
+		t.Errorf("activated %d", activated)
 	}
 
-	// the window that is active at the start
-	e, ok := next().(ActiveWindowChangedEvent)
-	if !ok || e.Window.ID != 7 || e.Window.Class != "firefox" || e.Window.Name != "Start page" {
-		t.Fatalf("initial window: got %+v", e)
-	}
-	if e.Window.Icon == nil || e.Window.Icon.Bounds().Dx() != gnomeIconSize {
-		t.Errorf("initial window: icon is missing or has the wrong size")
-	}
-
-	// another window gets the focus; it has no icon
-	if err := shell.Emit(gnomePath, gnomeInterface+".ActiveWindowChanged", uint64(9), "ptyxis", "Terminal"); err != nil {
+	if err := fixture.desktop.CloseWindow(Window{ID: fakeWindowID}); err != nil {
 		t.Fatal(err)
 	}
-	e, ok = next().(ActiveWindowChangedEvent)
-	if !ok || e.Window.ID != 9 || e.Window.Class != "ptyxis" || e.Window.Name != "Terminal" {
-		t.Fatalf("focus change: got %+v", e)
-	}
-	if e.Window.Icon == nil {
-		t.Errorf("window without icon: want a placeholder image")
-	}
-
-	if err := shell.Emit(gnomePath, gnomeInterface+".WindowClosed", uint64(9)); err != nil {
-		t.Fatal(err)
-	}
-	if c, ok := next().(WindowClosedEvent); !ok || c.Window.ID != 9 {
-		t.Fatalf("window closed: got %+v", c)
-	}
-
-	if err := desktop.RequestActivation(Window{ID: 7}); err != nil {
-		t.Fatal(err)
-	}
-	if id := <-fake.activated; id != 7 {
-		t.Errorf("activate: got %d", id)
-	}
-	if err := desktop.CloseWindow(Window{ID: 7}); err != nil {
-		t.Fatal(err)
-	}
-	if id := <-fake.closed; id != 7 {
-		t.Errorf("close: got %d", id)
+	if closed := <-fixture.extension.closed; closed != fakeWindowID {
+		t.Errorf("closed %d", closed)
 	}
 }

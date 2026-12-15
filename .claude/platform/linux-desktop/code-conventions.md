@@ -8,6 +8,8 @@ The session services are not guaranteed: the process may run headless, without a
 
 A degraded service leaves its handle unset for the rest of the run — the one place internal code may hold and check a null, against the generic rule. Guard it at every use site: losing a service disables its feature, never crashes the process.
 
+A service whose presence the bus reports is the exception to "for the rest of the run": a peer that owns a well-known D-Bus name may start after the program, or vanish and return. Follow the name's owner rather than probing once at startup, and treat every change as the feature switching on or off — state learned from the previous owner is stale. Do not paper over the gap with a second source that knows only part of the picture; show that the feature is unavailable.
+
 ## Device Node Access
 
 A device node under `/dev` is not readable or writable by an unprivileged user on a fresh install. Code cannot grant itself access, so any new dependency on one ships with its udev rule or group membership documented in the user-facing setup docs.

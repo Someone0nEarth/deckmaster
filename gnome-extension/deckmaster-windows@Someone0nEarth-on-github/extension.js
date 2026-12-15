@@ -1,8 +1,9 @@
 // Tells deckmaster about the windows of a GNOME session. On Wayland there is
 // no other way to learn which window is active.
 //
-// The object lives on the connection of GNOME Shell itself:
-//   bus name   org.gnome.Shell
+// While enabled the extension owns a bus name of its own, so deckmaster can
+// watch it come and go:
+//   bus name   com.github.deckmaster.Windows
 //   path       /com/github/deckmaster/Windows
 //   interface  com.github.deckmaster.Windows
 
@@ -14,6 +15,7 @@ import St from 'gi://St';
 
 import {Extension} from 'resource:///org/gnome/shell/extensions/extension.js';
 
+const BUS_NAME = 'com.github.deckmaster.Windows';
 const PATH = '/com/github/deckmaster/Windows';
 const INTERFACE = `
 <node>
@@ -49,6 +51,9 @@ export default class DeckmasterWindows extends Extension {
     enable() {
         this._dbus = Gio.DBusExportedObject.wrapJSObject(INTERFACE, this);
         this._dbus.export(Gio.DBus.session, PATH);
+        // the object has to be there before the name announces it
+        this._nameId = Gio.bus_own_name_on_connection(
+            Gio.DBus.session, BUS_NAME, Gio.BusNameOwnerFlags.NONE, null, null);
 
         this._focusId = global.display.connect('notify::focus-window', () => {
             const win = global.display.focus_window;
@@ -69,6 +74,8 @@ export default class DeckmasterWindows extends Extension {
         this._focusId = null;
         this._destroyId = null;
 
+        Gio.bus_unown_name(this._nameId);
+        this._nameId = null;
         this._dbus.unexport();
         this._dbus = null;
     }

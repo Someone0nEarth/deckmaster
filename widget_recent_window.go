@@ -1,10 +1,16 @@
 package main
 
 import (
+	"bytes"
+	_ "embed" // for the icon below
 	"fmt"
 	"image"
+	"image/png"
 	"os"
 )
+
+//go:embed assets/window-unavailable.png
+var windowUnavailableIcon []byte
 
 // RecentWindowWidget is a widget displaying a recently activated window.
 type RecentWindowWidget struct {
@@ -15,6 +21,9 @@ type RecentWindowWidget struct {
 	showTitle bool
 
 	lastID uint64
+
+	unavailableIcon  image.Image
+	showsUnavailable bool
 }
 
 // NewRecentWindowWidget returns a new RecentWindowWidget.
@@ -32,12 +41,18 @@ func NewRecentWindowWidget(bw *BaseWidget, opts WidgetConfig) (*RecentWindowWidg
 	if err != nil {
 		return nil, err
 	}
+	unavailableIcon, err := png.Decode(bytes.NewReader(windowUnavailableIcon))
+	if err != nil {
+		return nil, err
+	}
 
 	return &RecentWindowWidget{
 		ButtonWidget: widget,
 		window:       uint8(window),
 		selected:     selected,
-		showTitle:    showTitle,
+
+		unavailableIcon: unavailableIcon,
+		showTitle:       showTitle,
 	}, nil
 }
 
@@ -51,6 +66,13 @@ func (w *RecentWindowWidget) index() int {
 
 // RequiresUpdate returns true when the widget wants to be repainted.
 func (w *RecentWindowWidget) RequiresUpdate() bool {
+	if w.showsUnavailable == windowSourceAvailable {
+		return true
+	}
+	if !windowSourceAvailable {
+		return false
+	}
+
 	if w.index() < len(recentWindows) {
 		return w.lastID != recentWindows[w.index()].ID
 	}
@@ -62,6 +84,15 @@ func (w *RecentWindowWidget) RequiresUpdate() bool {
 // Update renders the widget.
 func (w *RecentWindowWidget) Update() error {
 	img := image.NewRGBA(w.getMaxImageSize())
+
+	if !windowSourceAvailable {
+		w.showsUnavailable = true
+		w.lastID = 0
+		w.label = ""
+		w.SetImage(w.unavailableIcon)
+		return w.ButtonWidget.Update()
+	}
+	w.showsUnavailable = false
 
 	if i := w.index(); i < len(recentWindows) {
 		if w.lastID == recentWindows[i].ID {

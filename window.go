@@ -33,6 +33,20 @@ func handleActiveWindowChanged(dev *streamdeck.Device, event ActiveWindowChanged
 	deck.updateWidgets()
 }
 
+// windowSourceAvailable tells whether the desktop reports windows at the
+// moment. It doesn't without a desktop connection, and on GNOME while the
+// shell extension is not running.
+var windowSourceAvailable bool
+
+func handleWindowSourceChanged(event WindowSourceChangedEvent) {
+	verbosef("Window source available: %t", event.Available)
+
+	windowSourceAvailable = event.Available
+	recentWindows = nil
+	selectedWindow = 1
+	deck.updateWidgets()
+}
+
 func handleWindowClosed(event WindowClosedEvent) {
 	i := 0
 	for _, rw := range recentWindows {

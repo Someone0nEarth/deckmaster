@@ -153,6 +153,9 @@ func eventLoop(dev *streamdeck.Device, tch chan interface{}, sch chan SessionEve
 
 		case e := <-tch:
 			switch event := e.(type) {
+			case WindowSourceChangedEvent:
+				handleWindowSourceChanged(event)
+
 			case WindowClosedEvent:
 				handleWindowClosed(event)
 

@@ -9,16 +9,23 @@ import (
 
 // Desktop gives access to the windows of the desktop session.
 type Desktop interface {
-	// TrackWindows monitors the windows: it sends an
+	// TrackWindows monitors the windows: it sends a WindowSourceChangedEvent
+	// when it starts or stops to learn about windows, an
 	// ActiveWindowChangedEvent when another window got active and a
 	// WindowClosedEvent when a window got closed.
-	TrackWindows(ch chan interface{})
+	TrackWindows(events chan interface{})
 	// RequestActivation requests a window to be focused.
 	RequestActivation(w Window) error
 	// CloseWindow closes a window.
 	CloseWindow(w Window) error
 	// Close terminates the connection to the desktop.
 	Close()
+}
+
+// WindowSourceChangedEvent gets emitted when the desktop starts or stops
+// reporting windows. Windows known from before are gone then.
+type WindowSourceChangedEvent struct {
+	Available bool
 }
 
 // ActiveWindowChangedEvent gets emitted when the active window changes.
@@ -39,29 +46,25 @@ type Window struct {
 	Icon  image.Image
 }
 
-// connectDesktop picks the way to talk to the desktop: on a GNOME Wayland
-// session the shell extension, else (and as fallback) X11. Returns nil if no
-// windows can be tracked.
+// connectDesktop picks the way to talk to the desktop by the kind of session:
+// X11, or on Wayland the GNOME Shell extension. Returns nil if the session
+// offers no way to track windows.
 func connectDesktop() Desktop {
-	wayland := os.Getenv("XDG_SESSION_TYPE") == "wayland" || os.Getenv("WAYLAND_DISPLAY") != ""
-	gnome := strings.Contains(strings.ToUpper(os.Getenv("XDG_CURRENT_DESKTOP")), "GNOME")
-
-	if wayland && gnome {
-		g, err := ConnectGnome(sessionBus)
-		if err == nil {
-			verbosef("Tracking windows via the GNOME Shell extension")
-			return g
+	if os.Getenv("XDG_SESSION_TYPE") == "wayland" || os.Getenv("WAYLAND_DISPLAY") != "" {
+		gnome := strings.Contains(strings.ToUpper(os.Getenv("XDG_CURRENT_DESKTOP")), "GNOME")
+		if !gnome || sessionBus == nil {
+			fmt.Fprintln(os.Stderr, "On Wayland windows can only be tracked on GNOME, via the deckmaster GNOME Shell extension and D-Bus")
+			fmt.Fprintln(os.Stderr, "Tracking window manager will be disabled!")
+			return nil
 		}
-		fmt.Fprintf(os.Stderr, "Could not reach the deckmaster GNOME Shell extension: %s\n", err)
-		fmt.Fprintln(os.Stderr, "Without it only X11 (XWayland) windows can be tracked on Wayland!")
+		return NewGnome(sessionBus)
 	}
 
-	x, err := Connect(os.Getenv("DISPLAY"))
-	if err == nil {
-		verbosef("Tracking windows via X11")
-		return x
+	xorg, err := Connect(os.Getenv("DISPLAY"))
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "Could not connect to X server: %s\n", err)
+		fmt.Fprintln(os.Stderr, "Tracking window manager will be disabled!")
+		return nil
 	}
-	fmt.Fprintf(os.Stderr, "Could not connect to X server: %s\n", err)
-	fmt.Fprintln(os.Stderr, "Tracking window manager will be disabled!")
-	return nil
+	return xorg
 }
