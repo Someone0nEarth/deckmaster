@@ -28,8 +28,7 @@ func handleActiveWindowChanged(dev *streamdeck.Device, event ActiveWindowChanged
 	if len(recentWindows) > keys {
 		recentWindows = recentWindows[0:keys]
 	}
-	// start over with the previously used window
-	selectedWindow = 1
+	selectedWindow = previousWindow
 	deck.updateWidgets()
 }
 
@@ -43,7 +42,7 @@ func handleWindowSourceChanged(event WindowSourceChangedEvent) {
 
 	windowSourceAvailable = event.Available
 	recentWindows = nil
-	selectedWindow = 1
+	selectedWindow = previousWindow
 	deck.updateWidgets()
 }
 
@@ -62,18 +61,21 @@ func handleWindowClosed(event WindowClosedEvent) {
 	deck.updateWidgets()
 }
 
-// selectedWindow is the index of the recent window that is selected by the
-// window actions "next" and "previous". The active window (index 0) can't be
-// selected, as long as there is another one.
-var selectedWindow = 1
+// index of the previously used window in the recent windows; the active one
+// comes before it
+const previousWindow = 1
+
+// selectedWindow is the index of the recent window the window actions select.
+// The active window can't be selected.
+var selectedWindow = previousWindow
 
 // clampWindowSelection keeps a selection within count windows.
 func clampWindowSelection(selection, count int) int {
 	if selection >= count {
 		selection = count - 1
 	}
-	if selection < 1 {
-		selection = 1
+	if selection < previousWindow {
+		selection = previousWindow
 	}
 	return selection
 }
@@ -81,20 +83,18 @@ func clampWindowSelection(selection, count int) int {
 // moveWindowSelection moves a selection by delta within count windows,
 // wrapping around at both ends and skipping the active window.
 func moveWindowSelection(selection, delta, count int) int {
-	selectable := count - 1 // all but the active one
+	selectable := count - previousWindow
 	if selectable < 1 {
-		return 1
+		return previousWindow
 	}
-	i := (clampWindowSelection(selection, count) - 1 + delta) % selectable
-	if i < 0 {
-		i += selectable
+	position := (clampWindowSelection(selection, count) - previousWindow + delta) % selectable
+	if position < 0 {
+		position += selectable
 	}
-	return i + 1
+	return position + previousWindow
 }
 
-// executeWindowAction executes a window action: "next" and "previous" move
-// the selection through the recently used windows, "activate" and "close"
-// act on the selected one.
+// executeWindowAction executes a window action of a deck config.
 func executeWindowAction(action string) {
 	switch action {
 	case "next":
@@ -110,15 +110,15 @@ func executeWindowAction(action string) {
 		if selectedWindow >= len(recentWindows) {
 			return
 		}
-		win := recentWindows[selectedWindow]
+		window := recentWindows[selectedWindow]
 		var err error
 		if action == "close" {
-			err = desktop.CloseWindow(win)
+			err = desktop.CloseWindow(window)
 		} else {
-			err = desktop.RequestActivation(win)
+			err = desktop.RequestActivation(window)
 		}
 		if err != nil {
-			fmt.Fprintf(os.Stderr, "Can't %s window %q: %s\n", action, win.Name, err)
+			fmt.Fprintf(os.Stderr, "Can't %s window %q: %s\n", action, window.Name, err)
 		}
 
 	default:

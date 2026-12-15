@@ -12,51 +12,56 @@ import (
 const (
 	// how far a too long text gets shrunk before it starts to scroll
 	tickerMinScale = 0.7
-	// scroll speed in pixels per second
-	tickerSpeed = 30
-	// how long the text rests at either end
-	tickerPause = 1500 * time.Millisecond
-	// time between two repaints of a scrolling text
 	tickerInterval = 100 * time.Millisecond
 )
 
-// tickerOffset returns how far a text, which is overflow pixels wider than its
+// tickerMotion describes how a text that is too wide for its frame scrolls.
+type tickerMotion struct {
+	pixelsPerSecond int
+	// rest at either end, so the start and the end of the text can be read
+	pause time.Duration
+}
+
+var defaultTickerMotion = tickerMotion{pixelsPerSecond: 30, pause: 1500 * time.Millisecond}
+
+// offset returns how far a text, which is overflow pixels wider than its
 // frame, is shifted to the left after the elapsed time: it rests, scrolls to
 // its end, rests and scrolls back.
-func tickerOffset(overflow int, elapsed time.Duration) int {
+func (m tickerMotion) offset(overflow int, elapsed time.Duration) int {
 	if overflow <= 0 {
 		return 0
 	}
 
-	move := time.Duration(overflow) * time.Second / tickerSpeed
-	t := elapsed % (2 * (tickerPause + move))
+	scrollDuration := time.Duration(overflow) * time.Second / time.Duration(m.pixelsPerSecond)
+	position := elapsed % (2 * (m.pause + scrollDuration))
+	scrolled := func(duration time.Duration) int {
+		return int(duration * time.Duration(m.pixelsPerSecond) / time.Second)
+	}
 
 	switch {
-	case t < tickerPause:
+	case position < m.pause:
 		return 0
-	case t < tickerPause+move:
-		return int((t - tickerPause) * tickerSpeed / time.Second)
-	case t < 2*tickerPause+move:
+	case position < m.pause+scrollDuration:
+		return scrolled(position - m.pause)
+	case position < 2*m.pause+scrollDuration:
 		return overflow
 	default:
-		return overflow - int((t-2*tickerPause-move)*tickerSpeed/time.Second)
+		return overflow - scrolled(position-2*m.pause-scrollDuration)
 	}
 }
 
-// drawTicker draws a single line of text, vertically centered in bounds. It
-// uses the biggest font size fitting the height. A text too wide for that is
-// shrunk a little; if it still does not fit, it scrolls back and forth over
-// time. Returns true if the text scrolls and thus needs to be repainted.
-func drawTicker(img *image.RGBA, bounds image.Rectangle, ttf *truetype.Font, text string, dpi uint, col color.Color, elapsed time.Duration) bool {
+// drawTicker draws a single line of text, vertically centered in bounds, and
+// reports whether it scrolls and thus needs repainting. A text too wide for
+// the biggest font size fitting the height is shrunk a little first.
+func drawTicker(img *image.RGBA, bounds image.Rectangle, ttf *truetype.Font, text string, dpi uint, textColor color.Color, elapsed time.Duration) bool {
 	if text == "" {
 		return false
 	}
-	// keep the text off the edges
-	pad := bounds.Dx() / 25
-	bounds.Min.X += pad
-	bounds.Max.X -= pad
+	padding := bounds.Dx() / 25
+	bounds.Min.X += padding
+	bounds.Max.X -= padding
 
-	measure := func(fontsize float64) int {
+	textWidth := func(fontsize float64) int {
 		extent, err := ftContext(img, ttf, dpi, fontsize).DrawString(text, freetype.Pt(0, 0))
 		if err != nil {
 			return 0
@@ -64,30 +69,30 @@ func drawTicker(img *image.RGBA, bounds image.Rectangle, ttf *truetype.Font, tex
 		return extent.X.Ceil()
 	}
 
-	// biggest size for the height, then shrink to fit the width
 	fontsize := float64(bounds.Dy()<<6) / float64(dpi) / (64.0 / 72.0)
-	minsize := fontsize * tickerMinScale
-	width := measure(fontsize)
-	for width > bounds.Dx() && fontsize > minsize {
+	minFontsize := fontsize * tickerMinScale
+	width := textWidth(fontsize)
+	for width > bounds.Dx() && fontsize > minFontsize {
 		fontsize--
-		if fontsize < minsize {
-			fontsize = minsize
+		if fontsize < minFontsize {
+			fontsize = minFontsize
 		}
-		width = measure(fontsize)
+		width = textWidth(fontsize)
 	}
 
-	c := ftContext(img, ttf, dpi, fontsize)
-	c.SetClip(bounds.Intersect(img.Bounds()))
-	c.SetSrc(image.NewUniform(col))
+	context := ftContext(img, ttf, dpi, fontsize)
+	context.SetClip(bounds.Intersect(img.Bounds()))
+	context.SetSrc(image.NewUniform(textColor))
 
 	overflow := width - bounds.Dx()
-	x := bounds.Min.X + (bounds.Dx()-width)/2 // centered
+	left := bounds.Min.X + (bounds.Dx()-width)/2
 	if overflow > 0 {
-		x = bounds.Min.X - tickerOffset(overflow, elapsed)
+		left = bounds.Min.X - defaultTickerMotion.offset(overflow, elapsed)
 	}
-	actheight := c.PointToFixed(fontsize).Round()
-	y := bounds.Min.Y + bounds.Dy()/2 + int(float64(actheight)/2.6)
+	// same vertical placement as drawString
+	textHeight := context.PointToFixed(fontsize).Round()
+	baseline := bounds.Min.Y + bounds.Dy()/2 + int(float64(textHeight)/2.6)
 
-	_, _ = c.DrawString(text, freetype.Pt(x, y))
+	_, _ = context.DrawString(text, freetype.Pt(left, baseline))
 	return overflow > 0
 }

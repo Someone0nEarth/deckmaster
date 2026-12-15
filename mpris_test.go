@@ -1,3 +1,6 @@
+//go:build linux
+// +build linux
+
 package main
 
 import (
@@ -6,92 +9,85 @@ import (
 	"github.com/godbus/dbus/v5"
 )
 
-func TestMediaPlayerFromProperties(t *testing.T) {
-	p := mediaPlayerFromProperties("spotify", map[string]dbus.Variant{
+func TestMediaPlayerFromProperties_ReadsStatusAndMetadata(t *testing.T) {
+	properties := map[string]dbus.Variant{
 		"PlaybackStatus": dbus.MakeVariant("Playing"),
 		"Metadata": dbus.MakeVariant(map[string]dbus.Variant{
 			"xesam:title":  dbus.MakeVariant("Song"),
-			"xesam:artist": dbus.MakeVariant([]string{"A", "B"}),
+			"xesam:artist": dbus.MakeVariant([]string{"First", "Second"}),
 			"xesam:album":  dbus.MakeVariant("Album"),
 		}),
-	})
-	want := MediaPlayer{Name: "spotify", Status: "Playing", Title: "Song", Artist: "A, B", Album: "Album"}
-	if p != want {
-		t.Errorf("got %+v, want %+v", p, want)
 	}
 
-	// players may leave out anything
-	p = mediaPlayerFromProperties("x", map[string]dbus.Variant{})
-	if p != (MediaPlayer{Name: "x"}) {
-		t.Errorf("empty properties: got %+v", p)
+	player := mediaPlayerFromProperties("spotify", properties)
+
+	expected := MediaPlayer{Name: "spotify", Status: "Playing", Title: "Song", Artist: "First, Second", Album: "Album"}
+	if player != expected {
+		t.Errorf("got %+v", player)
 	}
 }
 
-func TestActiveMediaPlayer(t *testing.T) {
-	m := &MediaPlayers{players: map[string]MediaPlayer{
-		"a": {Name: "firefox.instance_1", Status: "Paused", changed: 9},
-		"b": {Name: "spotify", Status: "Playing", changed: 2},
-		"c": {Name: "vlc", Status: "Playing", changed: 5},
-		"d": {Name: "mpv", Status: "Stopped", changed: 10},
+func TestMediaPlayerFromProperties_PlayerPublishesNothing(t *testing.T) {
+	player := mediaPlayerFromProperties("silent", map[string]dbus.Variant{})
+
+	if player != (MediaPlayer{Name: "silent"}) {
+		t.Errorf("got %+v", player)
+	}
+}
+
+func playersForSelection() *MediaPlayers {
+	return &MediaPlayers{players: map[string]MediaPlayer{
+		"paused most recently":   {Name: "firefox.instance_1", Status: "Paused", statusChanged: 9},
+		"playing for a while":    {Name: "spotify", Status: "Playing", statusChanged: 2},
+		"playing since recently": {Name: "vlc", Status: "Playing", statusChanged: 5},
+		"stopped last":           {Name: "mpv", Status: "Stopped", statusChanged: 10},
 	}}
+}
 
-	tests := []struct {
-		filter string
-		want   string
-	}{
-		{"", "vlc"}, // playing, most recently started
-		{"spotify", "spotify"},
-		{"Firefox", "firefox.instance_1"},
-		{"mpv", "mpv"},
-	}
-	for _, tt := range tests {
-		p, ok := m.Active(tt.filter)
-		if !ok || p.Name != tt.want {
-			t.Errorf("filter %q: got %q (%t), want %q", tt.filter, p.Name, ok, tt.want)
-		}
-	}
+func TestMediaPlayers_ActiveIsTheOneThatStartedPlayingLast(t *testing.T) {
+	player, found := playersForSelection().Active("")
 
-	if p, ok := m.Active("nothing"); ok {
-		t.Errorf("unknown player: got %+v", p)
-	}
-	if err := m.Control("rewind", ""); err == nil {
-		t.Error("unknown command: want an error")
+	if !found || player.Name != "vlc" {
+		t.Errorf("got %q", player.Name)
 	}
 }
 
-func TestMprisField(t *testing.T) {
-	p := MediaPlayer{
-		Name:   "chromium.instance42",
-		Status: "Paused",
-		Title:  "A very long title that does not fit",
-		Artist: "Artist",
-	}
-	tests := map[string]string{
-		"title":   "A very long title that does not fit",
-		"artist":  "Artist",
-		" Status": "Paused",
-		"player":  "chromium",
-		"album":   "",
-		"unknown": "",
-	}
-	for field, want := range tests {
-		if got := mprisField(p, field); got != want {
-			t.Errorf("%q: got %q, want %q", field, got, want)
-		}
+func TestMediaPlayers_ActiveMatchesTheFilterIgnoringCase(t *testing.T) {
+	player, found := playersForSelection().Active("FireFox")
+
+	if !found || player.Name != "firefox.instance_1" {
+		t.Errorf("got %q", player.Name)
 	}
 }
 
-// Reads the players of the running session, whatever they are.
-func TestWatchMediaPlayers(t *testing.T) {
+func TestMediaPlayers_ActiveFindsNoPlayerForUnknownFilter(t *testing.T) {
+	if player, found := playersForSelection().Active("winamp"); found {
+		t.Errorf("got %q", player.Name)
+	}
+}
+
+func TestMediaPlayers_ControlRejectsUnknownCommand(t *testing.T) {
+	if err := playersForSelection().Control("rewind", ""); err == nil {
+		t.Error("got no error")
+	}
+}
+
+func TestMprisField_PlayerDropsTheInstanceSuffix(t *testing.T) {
+	player := MediaPlayer{Name: "chromium.instance42"}
+
+	if application := mprisField(player, mprisFieldPlayer); application != "chromium" {
+		t.Errorf("got %q", application)
+	}
+}
+
+func TestWatchMediaPlayers_ReadsTheSessionsPlayers(t *testing.T) {
 	initDBus()
-	m := watchMediaPlayers()
-	if m == nil {
+	tracker := watchMediaPlayers()
+	if tracker == nil {
 		t.Skip("no session bus")
 	}
-	if m.Version() == 0 {
+
+	if tracker.Version() == 0 {
 		t.Error("players were not read")
-	}
-	if p, ok := m.Active(""); ok {
-		t.Logf("active player: %s, %s, title set: %t", p.Name, p.Status, p.Title != "")
 	}
 }

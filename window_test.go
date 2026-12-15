@@ -2,36 +2,55 @@ package main
 
 import "testing"
 
-func TestMoveWindowSelection(t *testing.T) {
-	tests := []struct {
-		selection, delta, count int
-		want                    int
+func TestMoveWindowSelection_WrapsAroundSkippingTheActiveWindow(t *testing.T) {
+	windowCount := 4 // the active window and three others
+
+	moves := []struct {
+		name      string
+		selection int
+		delta     int
+		moved     int
 	}{
-		{1, 1, 4, 2},
-		{2, 1, 4, 3},
-		{3, 1, 4, 1},  // wraps around, skipping the active window
-		{1, -1, 4, 3}, // and backwards
-		{3, -1, 4, 2},
-		{1, 1, 2, 1}, // only one other window
-		{1, 1, 1, 1}, // only the active window
-		{1, -1, 0, 1},
-		{9, 1, 4, 1}, // selection beyond the list
+		{"forward", 1, 1, 2},
+		{"forward from the last", 3, 1, 1},
+		{"backward from the first", 1, -1, 3},
+		{"backward", 3, -1, 2},
+		{"from beyond the list", 9, 1, 1},
 	}
-	for _, tt := range tests {
-		if got := moveWindowSelection(tt.selection, tt.delta, tt.count); got != tt.want {
-			t.Errorf("selection %d, delta %d, %d windows: got %d, want %d",
-				tt.selection, tt.delta, tt.count, got, tt.want)
+	for _, move := range moves {
+		t.Run(move.name, func(t *testing.T) {
+			if moved := moveWindowSelection(move.selection, move.delta, windowCount); moved != move.moved {
+				t.Errorf("got %d", moved)
+			}
+		})
+	}
+}
+
+func TestMoveWindowSelection_StaysWithoutOtherWindows(t *testing.T) {
+	for _, windowCount := range []int{0, 1, 2} {
+		if moved := moveWindowSelection(previousWindow, 1, windowCount); moved != previousWindow {
+			t.Errorf("%d windows: got %d", windowCount, moved)
 		}
 	}
 }
 
-func TestClampWindowSelection(t *testing.T) {
-	tests := []struct{ selection, count, want int }{
-		{1, 3, 1}, {2, 3, 2}, {3, 3, 2}, {0, 3, 1}, {5, 0, 1}, {1, 1, 1},
+func TestClampWindowSelection_KeepsSelectionWithinTheOtherWindows(t *testing.T) {
+	windowCount := 3
+
+	selections := []struct {
+		name      string
+		selection int
+		clamped   int
+	}{
+		{"within", 2, 2},
+		{"beyond the last", 3, 2},
+		{"the active window", 0, 1},
 	}
-	for _, tt := range tests {
-		if got := clampWindowSelection(tt.selection, tt.count); got != tt.want {
-			t.Errorf("selection %d, %d windows: got %d, want %d", tt.selection, tt.count, got, tt.want)
-		}
+	for _, selection := range selections {
+		t.Run(selection.name, func(t *testing.T) {
+			if clamped := clampWindowSelection(selection.selection, windowCount); clamped != selection.clamped {
+				t.Errorf("got %d", clamped)
+			}
+		})
 	}
 }

@@ -182,37 +182,37 @@ func emulateClipboard(text string) {
 // literally (except within single quotes).
 func splitCommand(cmd string) ([]string, error) {
 	var args []string
-	var arg strings.Builder
+	var argument strings.Builder
 	var quote rune
-	inArg := false
+	inArgument := false
 	escaped := false
 
-	for _, r := range cmd {
+	for _, character := range cmd {
 		switch {
 		case escaped:
-			arg.WriteRune(r)
+			argument.WriteRune(character)
 			escaped = false
-		case r == '\\' && quote != '\'':
+		case character == '\\' && quote != '\'':
 			escaped = true
-			inArg = true
+			inArgument = true
 		case quote != 0:
-			if r == quote {
+			if character == quote {
 				quote = 0
 			} else {
-				arg.WriteRune(r)
+				argument.WriteRune(character)
 			}
-		case r == '"' || r == '\'':
-			quote = r
-			inArg = true
-		case r == ' ' || r == '\t' || r == '\n':
-			if inArg {
-				args = append(args, arg.String())
-				arg.Reset()
-				inArg = false
+		case character == '"' || character == '\'':
+			quote = character
+			inArgument = true
+		case character == ' ' || character == '\t' || character == '\n':
+			if inArgument {
+				args = append(args, argument.String())
+				argument.Reset()
+				inArgument = false
 			}
 		default:
-			arg.WriteRune(r)
-			inArg = true
+			argument.WriteRune(character)
+			inArgument = true
 		}
 	}
 
@@ -222,8 +222,8 @@ func splitCommand(cmd string) ([]string, error) {
 	if escaped {
 		return nil, fmt.Errorf("trailing backslash in command: %s", cmd)
 	}
-	if inArg {
-		args = append(args, arg.String())
+	if inArgument {
+		args = append(args, argument.String())
 	}
 	if len(args) == 0 {
 		return nil, fmt.Errorf("empty command")

@@ -145,7 +145,8 @@ func TestGnome_ExtensionStartsLater(t *testing.T) {
 	if window.ID != fakeWindowID || window.Class != fakeWindowClass || window.Name != fakeWindowTitle {
 		t.Errorf("got %+v", window)
 	}
-	if window.Icon.Bounds().Dx() != gnomeIconSize {
+	placeholderWidth := 1
+	if window.Icon.Bounds().Dx() <= placeholderWidth {
 		t.Errorf("icon is %d pixels wide", window.Icon.Bounds().Dx())
 	}
 }

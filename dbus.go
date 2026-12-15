@@ -1,3 +1,6 @@
+//go:build linux
+// +build linux
+
 package main
 
 import (
@@ -16,15 +19,14 @@ var (
 	systemBus  *dbus.Conn
 )
 
-// SessionEvent reports that the screen got locked/unlocked or that the system
-// is about to suspend/has resumed.
+// SessionEvent reports a change of the screen lock, or with Suspend set of the
+// system's suspend state. Active means locked, respectively about to suspend.
 type SessionEvent struct {
-	Suspend bool // false: the event is about the screen lock
-	Active  bool // screen is locked, or system is about to suspend
+	Suspend bool
+	Active  bool
 }
 
-// initDBus connects to the session bus. D-Bus is optional: without a session
-// bus everything depending on it is disabled.
+// initDBus connects to the session bus.
 func initDBus() {
 	var err error
 	sessionBus, err = dbus.SessionBus()
@@ -35,8 +37,8 @@ func initDBus() {
 	}
 }
 
-// busConn returns the connection to the named bus ("session", the default,
-// or "system"). The system bus gets connected on first use.
+// busConn returns the connection to the bus named in a deck config. The
+// system bus gets connected on first use.
 func busConn(bus string) (*dbus.Conn, error) {
 	switch bus {
 	case "", "session":
@@ -81,8 +83,8 @@ func callDBusMethod(cfg DBusConfig) error {
 		args = []interface{}{cfg.Value}
 	}
 
-	obj := conn.Object(cfg.Object, path)
-	signatures, err := methodSignatures(obj, cfg.Method)
+	object := conn.Object(cfg.Object, path)
+	signatures, err := methodSignatures(object, cfg.Method)
 	if err != nil {
 		verbosef("Can't look up the arguments of %s, guessing their types: %s", cfg.Method, err)
 		signatures = nil
@@ -92,35 +94,36 @@ func callDBusMethod(cfg DBusConfig) error {
 		return err
 	}
 
-	return obj.Call(cfg.Method, 0, converted...).Err
+	return object.Call(cfg.Method, 0, converted...).Err
 }
 
 // methodSignatures returns the type signatures of the arguments a method
 // expects, looked up via introspection. The method is given with its
-// interface: "org.example.Interface.Method".
-func methodSignatures(obj dbus.BusObject, method string) ([]string, error) {
-	i := strings.LastIndex(method, ".")
-	if i < 0 {
+// interface, as in a deck config.
+func methodSignatures(object dbus.BusObject, qualifiedMethod string) ([]string, error) {
+	separator := strings.LastIndex(qualifiedMethod, ".")
+	if separator < 0 {
 		return nil, fmt.Errorf("method has no interface")
 	}
-	iface, member := method[:i], method[i+1:]
+	interfaceName, methodName := qualifiedMethod[:separator], qualifiedMethod[separator+1:]
 
-	node, err := introspect.Call(obj)
+	node, err := introspect.Call(object)
 	if err != nil {
 		return nil, err
 	}
-	for _, in := range node.Interfaces {
-		if in.Name != iface {
+	for _, candidate := range node.Interfaces {
+		if candidate.Name != interfaceName {
 			continue
 		}
-		for _, m := range in.Methods {
-			if m.Name != member {
+		for _, method := range candidate.Methods {
+			if method.Name != methodName {
 				continue
 			}
 			signatures := []string{}
-			for _, a := range m.Args {
-				if a.Direction == "" || a.Direction == "in" {
-					signatures = append(signatures, a.Type)
+			for _, argument := range method.Args {
+				// the direction is optional and defaults to "in"
+				if argument.Direction == "" || argument.Direction == "in" {
+					signatures = append(signatures, argument.Type)
 				}
 			}
 			return signatures, nil
@@ -136,8 +139,8 @@ func convertDBusArgs(args []interface{}, signatures []string) ([]interface{}, er
 	converted := make([]interface{}, 0, len(args))
 
 	if signatures == nil {
-		for _, a := range args {
-			converted = append(converted, guessDBusValue(a))
+		for _, argument := range args {
+			converted = append(converted, guessDBusValue(argument))
 		}
 		return converted, nil
 	}
@@ -146,12 +149,12 @@ func convertDBusArgs(args []interface{}, signatures []string) ([]interface{}, er
 		return nil, fmt.Errorf("expects %d arguments (%s), but %d are configured",
 			len(signatures), strings.Join(signatures, ", "), len(args))
 	}
-	for i, a := range args {
-		v, err := convertDBusValue(a, signatures[i])
+	for index, argument := range args {
+		value, err := convertDBusValue(argument, signatures[index])
 		if err != nil {
-			return nil, fmt.Errorf("argument %d: %s", i+1, err)
+			return nil, fmt.Errorf("argument %d: %s", index+1, err)
 		}
-		converted = append(converted, v)
+		converted = append(converted, value)
 	}
 	return converted, nil
 }
@@ -182,47 +185,47 @@ func convertDBusValue(value interface{}, signature string) (interface{}, error) 
 
 	switch signature[0] {
 	case 's':
-		if s, ok := value.(string); ok {
-			return s, nil
+		if text, isString := value.(string); isString {
+			return text, nil
 		}
 		return nil, mismatch
 
 	case 'o':
-		s, ok := value.(string)
-		if !ok || !dbus.ObjectPath(s).IsValid() {
+		text, isString := value.(string)
+		if !isString || !dbus.ObjectPath(text).IsValid() {
 			return nil, mismatch
 		}
-		return dbus.ObjectPath(s), nil
+		return dbus.ObjectPath(text), nil
 
 	case 'g':
-		s, ok := value.(string)
-		if !ok {
+		text, isString := value.(string)
+		if !isString {
 			return nil, mismatch
 		}
-		sig, err := dbus.ParseSignature(s)
+		parsed, err := dbus.ParseSignature(text)
 		if err != nil {
 			return nil, mismatch
 		}
-		return sig, nil
+		return parsed, nil
 
 	case 'b':
-		if b, ok := value.(bool); ok {
-			return b, nil
+		if flag, isBool := value.(bool); isBool {
+			return flag, nil
 		}
 		return nil, mismatch
 
 	case 'd':
-		switch n := value.(type) {
+		switch number := value.(type) {
 		case float64:
-			return n, nil
+			return number, nil
 		case int64:
-			return float64(n), nil
+			return float64(number), nil
 		}
 		return nil, mismatch
 
 	case 'y', 'n', 'q', 'i', 'u', 'x', 't':
-		n, ok := value.(int64)
-		if !ok {
+		number, isInteger := value.(int64)
+		if !isInteger {
 			return nil, mismatch
 		}
 		limits := map[byte][2]int64{
@@ -234,44 +237,44 @@ func convertDBusValue(value interface{}, signature string) (interface{}, error) 
 			'x': {math.MinInt64, math.MaxInt64},
 			't': {0, math.MaxInt64},
 		}[signature[0]]
-		if n < limits[0] || n > limits[1] {
+		if number < limits[0] || number > limits[1] {
 			return nil, mismatch
 		}
-		return reflect.ValueOf(n).Convert(dbusBasicTypes[signature[0]]).Interface(), nil
+		return reflect.ValueOf(number).Convert(dbusBasicTypes[signature[0]]).Interface(), nil
 
 	case 'v':
 		return dbus.MakeVariant(guessDBusValue(value)), nil
 
 	case 'a':
 		if strings.HasPrefix(signature, "a{s") {
-			table, ok := value.(map[string]interface{})
+			table, isTable := value.(map[string]interface{})
 			valueType, known := dbusBasicTypes[signature[3]]
-			if !ok || !known || len(signature) != 5 {
+			if !isTable || !known || len(signature) != len("a{sv}") {
 				return nil, mismatch
 			}
 			dict := reflect.MakeMap(reflect.MapOf(dbusBasicTypes['s'], valueType))
-			for k, v := range table {
-				cv, err := convertDBusValue(v, signature[3:4])
+			for key, entry := range table {
+				converted, err := convertDBusValue(entry, signature[3:4])
 				if err != nil {
-					return nil, fmt.Errorf("%q: %s", k, err)
+					return nil, fmt.Errorf("%q: %s", key, err)
 				}
-				dict.SetMapIndex(reflect.ValueOf(k), reflect.ValueOf(cv))
+				dict.SetMapIndex(reflect.ValueOf(key), reflect.ValueOf(converted))
 			}
 			return dict.Interface(), nil
 		}
 
-		list, ok := value.([]interface{})
-		elemType, known := dbusBasicTypes[signature[1]]
-		if !ok || !known || len(signature) != 2 {
+		list, isList := value.([]interface{})
+		elementType, known := dbusBasicTypes[signature[1]]
+		if !isList || !known || len(signature) != len("as") {
 			return nil, mismatch
 		}
-		array := reflect.MakeSlice(reflect.SliceOf(elemType), 0, len(list))
-		for _, v := range list {
-			cv, err := convertDBusValue(v, signature[1:])
+		array := reflect.MakeSlice(reflect.SliceOf(elementType), 0, len(list))
+		for _, element := range list {
+			converted, err := convertDBusValue(element, signature[1:])
 			if err != nil {
 				return nil, err
 			}
-			array = reflect.Append(array, reflect.ValueOf(cv))
+			array = reflect.Append(array, reflect.ValueOf(converted))
 		}
 		return array.Interface(), nil
 	}
@@ -283,33 +286,33 @@ func convertDBusValue(value interface{}, signature string) (interface{}, error) 
 // if the expected type is unknown: integers become int32 if they fit, lists
 // of strings become string arrays, other lists and tables contain variants.
 func guessDBusValue(value interface{}) interface{} {
-	switch v := value.(type) {
+	switch typed := value.(type) {
 	case int64:
-		if v >= math.MinInt32 && v <= math.MaxInt32 {
-			return int32(v)
+		if typed >= math.MinInt32 && typed <= math.MaxInt32 {
+			return int32(typed)
 		}
-		return v
+		return typed
 
 	case []interface{}:
-		strs := make([]string, 0, len(v))
-		for _, e := range v {
-			if s, ok := e.(string); ok {
-				strs = append(strs, s)
+		texts := make([]string, 0, len(typed))
+		for _, element := range typed {
+			if text, isString := element.(string); isString {
+				texts = append(texts, text)
 			}
 		}
-		if len(strs) == len(v) {
-			return strs
+		if len(texts) == len(typed) {
+			return texts
 		}
-		variants := make([]dbus.Variant, 0, len(v))
-		for _, e := range v {
-			variants = append(variants, dbus.MakeVariant(guessDBusValue(e)))
+		variants := make([]dbus.Variant, 0, len(typed))
+		for _, element := range typed {
+			variants = append(variants, dbus.MakeVariant(guessDBusValue(element)))
 		}
 		return variants
 
 	case map[string]interface{}:
-		dict := make(map[string]dbus.Variant, len(v))
-		for k, e := range v {
-			dict[k] = dbus.MakeVariant(guessDBusValue(e))
+		dict := make(map[string]dbus.Variant, len(typed))
+		for key, element := range typed {
+			dict[key] = dbus.MakeVariant(guessDBusValue(element))
 		}
 		return dict
 	}
@@ -323,14 +326,14 @@ func watchSession() chan SessionEvent {
 	events := make(chan SessionEvent)
 
 	if sessionBus != nil {
-		// GNOME and the freedesktop interface (KDE and others) both emit
-		// ActiveChanged(boolean)
-		for _, iface := range []string{"org.gnome.ScreenSaver", "org.freedesktop.ScreenSaver"} {
+		// GNOME has an interface of its own, other desktops implement the
+		// freedesktop one; both emit ActiveChanged(boolean)
+		for _, screenSaver := range []string{"org.gnome.ScreenSaver", "org.freedesktop.ScreenSaver"} {
 			if err := sessionBus.AddMatchSignal(
-				dbus.WithMatchInterface(iface),
+				dbus.WithMatchInterface(screenSaver),
 				dbus.WithMatchMember("ActiveChanged"),
 			); err != nil {
-				fmt.Fprintf(os.Stderr, "Can't watch the screen lock (%s): %s\n", iface, err)
+				fmt.Fprintf(os.Stderr, "Can't watch the screen lock (%s): %s\n", screenSaver, err)
 			}
 		}
 		forwardSessionSignals(sessionBus, "ActiveChanged", false, events)
@@ -358,11 +361,11 @@ func forwardSessionSignals(conn *dbus.Conn, member string, suspend bool, events 
 	conn.Signal(signals)
 
 	go func() {
-		for s := range signals {
-			if !strings.HasSuffix(s.Name, "."+member) || len(s.Body) != 1 {
+		for signal := range signals {
+			if !strings.HasSuffix(signal.Name, "."+member) || len(signal.Body) != 1 {
 				continue
 			}
-			if active, ok := s.Body[0].(bool); ok {
+			if active, isBool := signal.Body[0].(bool); isBool {
 				events <- SessionEvent{Suspend: suspend, Active: active}
 			}
 		}

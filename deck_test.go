@@ -5,33 +5,46 @@ import (
 	"testing"
 )
 
-func TestSplitCommand(t *testing.T) {
-	tests := []struct {
-		cmd  string
-		want []string
+func TestSplitCommand_SplitsAtWhitespaceOutsideQuotes(t *testing.T) {
+	commands := []struct {
+		name      string
+		command   string
+		arguments []string
 	}{
-		{"firefox", []string{"firefox"}},
-		{"  notify-send   hello  ", []string{"notify-send", "hello"}},
-		{`notify-send "Stream Deck" 'key pressed'`, []string{"notify-send", "Stream Deck", "key pressed"}},
-		{`sh -c "echo \"a b\""`, []string{"sh", "-c", `echo "a b"`}},
-		{`open my\ file.txt`, []string{"open", "my file.txt"}},
-		{`echo 'a\b' ""`, []string{"echo", `a\b`, ""}},
-		{`echo a"b c"d`, []string{"echo", "ab cd"}},
+		{"single word", "firefox", []string{"firefox"}},
+		{"repeated spaces", "  notify-send   hello  ", []string{"notify-send", "hello"}},
+		{"both kinds of quotes", `notify-send "Stream Deck" 'key pressed'`, []string{"notify-send", "Stream Deck", "key pressed"}},
+		{"escaped quotes within quotes", `sh -c "echo \"one two\""`, []string{"sh", "-c", `echo "one two"`}},
+		{"escaped space", `open my\ file.txt`, []string{"open", "my file.txt"}},
+		{"backslash within single quotes", `echo 'one\two' ""`, []string{"echo", `one\two`, ""}},
+		{"quotes within a word", `echo one"two three"four`, []string{"echo", "onetwo threefour"}},
 	}
-	for _, tt := range tests {
-		got, err := splitCommand(tt.cmd)
-		if err != nil {
-			t.Errorf("%q: unexpected error: %s", tt.cmd, err)
-			continue
-		}
-		if !reflect.DeepEqual(got, tt.want) {
-			t.Errorf("%q: got %q, want %q", tt.cmd, got, tt.want)
-		}
+	for _, command := range commands {
+		t.Run(command.name, func(t *testing.T) {
+			arguments, err := splitCommand(command.command)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !reflect.DeepEqual(arguments, command.arguments) {
+				t.Errorf("got %q", arguments)
+			}
+		})
 	}
+}
 
-	for _, cmd := range []string{"", "   ", `echo "open`, `echo 'open`, `echo \`} {
-		if got, err := splitCommand(cmd); err == nil {
-			t.Errorf("%q: got %q, want an error", cmd, got)
-		}
+func TestSplitCommand_RejectsUnfinishedCommands(t *testing.T) {
+	commands := map[string]string{
+		"empty":                "",
+		"only spaces":          "   ",
+		"open double quote":    `echo "open`,
+		"open single quote":    `echo 'open`,
+		"backslash at the end": `echo \`,
+	}
+	for name, command := range commands {
+		t.Run(name, func(t *testing.T) {
+			if arguments, err := splitCommand(command); err == nil {
+				t.Errorf("got %q", arguments)
+			}
+		})
 	}
 }

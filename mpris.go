@@ -1,3 +1,6 @@
+//go:build linux
+// +build linux
+
 package main
 
 import (
@@ -18,21 +21,26 @@ const (
 	mprisPath            = "/org/mpris/MediaPlayer2"
 	mprisPlayerInterface = "org.mpris.MediaPlayer2.Player"
 	mprisTimeout         = 2 * time.Second
+
+	// playback states as defined by MPRIS
+	mprisPlaying = "Playing"
+	mprisPaused  = "Paused"
 )
 
 // MediaPlayer is the state of a media player, as published via MPRIS.
 type MediaPlayer struct {
-	Name   string // bus name without the MPRIS prefix, e.g. "spotify"
-	Status string // "Playing", "Paused" or "Stopped"
+	Name   string // bus name without the MPRIS prefix
+	Status string
 	Title  string
 	Artist string
 	Album  string
 
-	changed uint64 // version of the last status change, to find the most recent player
+	// version of the player list at its last status change
+	statusChanged uint64
 }
 
-// MediaPlayers keeps track of the media players on the session bus. It is
-// driven by D-Bus signals, nothing gets polled.
+// MediaPlayers keeps track of the media players on the session bus, driven
+// by D-Bus signals.
 type MediaPlayers struct {
 	conn    *dbus.Conn
 	mutex   sync.Mutex
@@ -52,12 +60,12 @@ func watchMediaPlayers() *MediaPlayers {
 		if sessionBus == nil {
 			return
 		}
-		m := &MediaPlayers{conn: sessionBus, players: make(map[string]MediaPlayer)}
+		tracker := &MediaPlayers{conn: sessionBus, players: make(map[string]MediaPlayer)}
 
-		// subscribe before the first refresh, so no change gets lost
+		// subscribed before the first refresh, so no change gets lost
 		signals := make(chan *dbus.Signal, 32)
-		m.conn.Signal(signals)
-		for _, opts := range [][]dbus.MatchOption{
+		tracker.conn.Signal(signals)
+		for _, options := range [][]dbus.MatchOption{
 			{
 				dbus.WithMatchObjectPath(mprisPath),
 				dbus.WithMatchInterface("org.freedesktop.DBus.Properties"),
@@ -69,21 +77,21 @@ func watchMediaPlayers() *MediaPlayers {
 				dbus.WithMatchArg0Namespace(strings.TrimSuffix(mprisPrefix, ".")),
 			},
 		} {
-			if err := m.conn.AddMatchSignal(opts...); err != nil {
+			if err := tracker.conn.AddMatchSignal(options...); err != nil {
 				verbosef("Can't watch media players: %s", err)
 			}
 		}
 
-		m.refresh()
+		tracker.refresh()
 		go func() {
-			for s := range signals {
-				if s.Path == mprisPath || s.Name == "org.freedesktop.DBus.NameOwnerChanged" {
-					m.refresh()
+			for signal := range signals {
+				if signal.Path == mprisPath || signal.Name == nameOwnerChangedSignal {
+					tracker.refresh()
 				}
 			}
 		}()
 
-		mediaPlayers = m
+		mediaPlayers = tracker
 	})
 
 	return mediaPlayers
@@ -94,91 +102,93 @@ func (m *MediaPlayers) Version() uint64 {
 	return atomic.LoadUint64(&m.version)
 }
 
-// refresh reads the state of all players.
 func (m *MediaPlayers) refresh() {
-	var names []string
-	if err := m.conn.BusObject().Call("org.freedesktop.DBus.ListNames", 0).Store(&names); err != nil {
+	var busNames []string
+	if err := m.conn.BusObject().Call("org.freedesktop.DBus.ListNames", 0).Store(&busNames); err != nil {
 		verbosef("Can't list media players: %s", err)
 		return
 	}
 
 	version := atomic.AddUint64(&m.version, 1)
 	players := make(map[string]MediaPlayer)
-	for _, name := range names {
-		if !strings.HasPrefix(name, mprisPrefix) {
+	for _, busName := range busNames {
+		if !strings.HasPrefix(busName, mprisPrefix) {
 			continue
 		}
-		var props map[string]dbus.Variant
+		var properties map[string]dbus.Variant
 		// a hanging player must not block the others
-		ctx, cancel := context.WithTimeout(context.Background(), mprisTimeout)
-		err := m.conn.Object(name, mprisPath).
-			CallWithContext(ctx, "org.freedesktop.DBus.Properties.GetAll", 0, mprisPlayerInterface).Store(&props)
+		timeout, cancel := context.WithTimeout(context.Background(), mprisTimeout)
+		err := m.conn.Object(busName, mprisPath).
+			CallWithContext(timeout, "org.freedesktop.DBus.Properties.GetAll", 0, mprisPlayerInterface).Store(&properties)
 		cancel()
 		if err != nil {
 			continue
 		}
-		players[name] = mediaPlayerFromProperties(strings.TrimPrefix(name, mprisPrefix), props)
+		players[busName] = mediaPlayerFromProperties(strings.TrimPrefix(busName, mprisPrefix), properties)
 	}
 
 	m.mutex.Lock()
 	defer m.mutex.Unlock()
-	for name, p := range players {
-		old, known := m.players[name]
-		if known && old.Status == p.Status {
-			p.changed = old.changed
+	for busName, player := range players {
+		previous, known := m.players[busName]
+		if known && previous.Status == player.Status {
+			player.statusChanged = previous.statusChanged
 		} else {
-			p.changed = version
+			player.statusChanged = version
 		}
-		players[name] = p
+		players[busName] = player
 	}
 	m.players = players
 }
 
-func mediaPlayerFromProperties(name string, props map[string]dbus.Variant) MediaPlayer {
-	p := MediaPlayer{Name: name}
-	p.Status, _ = props["PlaybackStatus"].Value().(string)
+// mediaPlayerFromProperties reads the MPRIS properties of a player. Players
+// are free to leave any of them out.
+func mediaPlayerFromProperties(name string, properties map[string]dbus.Variant) MediaPlayer {
+	player := MediaPlayer{Name: name}
+	player.Status, _ = properties["PlaybackStatus"].Value().(string)
 
-	metadata, _ := props["Metadata"].Value().(map[string]dbus.Variant)
-	p.Title, _ = metadata["xesam:title"].Value().(string)
-	p.Album, _ = metadata["xesam:album"].Value().(string)
-	if artists, ok := metadata["xesam:artist"].Value().([]string); ok {
-		p.Artist = strings.Join(artists, ", ")
+	metadata, _ := properties["Metadata"].Value().(map[string]dbus.Variant)
+	player.Title, _ = metadata["xesam:title"].Value().(string)
+	player.Album, _ = metadata["xesam:album"].Value().(string)
+	if artists, isList := metadata["xesam:artist"].Value().([]string); isList {
+		player.Artist = strings.Join(artists, ", ")
 	}
 
-	return p
+	return player
 }
 
 // Active returns the player to show and control: of those whose name contains
-// the filter, a playing one wins over a paused one over a stopped one, and
-// among equals the one whose status changed most recently.
+// the filter, a playing one wins over a paused one over any other, and among
+// equals the one whose status changed most recently.
 func (m *MediaPlayers) Active(filter string) (MediaPlayer, bool) {
 	m.mutex.Lock()
 	defer m.mutex.Unlock()
 
 	var candidates []MediaPlayer
-	for _, p := range m.players {
-		if strings.Contains(strings.ToLower(p.Name), strings.ToLower(filter)) {
-			candidates = append(candidates, p)
+	for _, player := range m.players {
+		if strings.Contains(strings.ToLower(player.Name), strings.ToLower(filter)) {
+			candidates = append(candidates, player)
 		}
 	}
 	if len(candidates) == 0 {
 		return MediaPlayer{}, false
 	}
 
-	rank := map[string]int{"Playing": 2, "Paused": 1}
+	rank := map[string]int{mprisPlaying: 2, mprisPaused: 1}
 	sort.Slice(candidates, func(i, j int) bool {
-		a, b := candidates[i], candidates[j]
-		if rank[a.Status] != rank[b.Status] {
-			return rank[a.Status] > rank[b.Status]
+		first, second := candidates[i], candidates[j]
+		if rank[first.Status] != rank[second.Status] {
+			return rank[first.Status] > rank[second.Status]
 		}
-		if a.changed != b.changed {
-			return a.changed > b.changed
+		if first.statusChanged != second.statusChanged {
+			return first.statusChanged > second.statusChanged
 		}
-		return a.Name < b.Name
+		return first.Name < second.Name
 	})
 	return candidates[0], true
 }
 
+// commands of the mpris action and the MPRIS methods they call
 var mprisCommands = map[string]string{
 	"playpause": "PlayPause",
 	"play":      "Play",
@@ -188,30 +198,29 @@ var mprisCommands = map[string]string{
 	"previous":  "Previous",
 }
 
-// Control sends a command ("playpause", "play", "pause", "stop", "next",
-// "previous") to the active player.
+// Control sends a command of the mpris action to the active player.
 func (m *MediaPlayers) Control(command, filter string) error {
-	method, ok := mprisCommands[strings.ToLower(command)]
-	if !ok {
+	method, known := mprisCommands[strings.ToLower(command)]
+	if !known {
 		return fmt.Errorf("unknown media player command %q", command)
 	}
-	p, ok := m.Active(filter)
-	if !ok {
+	player, found := m.Active(filter)
+	if !found {
 		return fmt.Errorf("no media player found")
 	}
 
-	return m.conn.Object(mprisPrefix+p.Name, mprisPath).Call(mprisPlayerInterface+"."+method, 0).Err
+	return m.conn.Object(mprisPrefix+player.Name, mprisPath).Call(mprisPlayerInterface+"."+method, 0).Err
 }
 
 // controlMediaPlayer executes an mpris action: "command" or "command:player".
 func controlMediaPlayer(action string) {
 	command, filter, _ := strings.Cut(action, ":")
-	m := watchMediaPlayers()
-	if m == nil {
+	tracker := watchMediaPlayers()
+	if tracker == nil {
 		fmt.Fprintln(os.Stderr, "Media player control needs the D-Bus session bus")
 		return
 	}
-	if err := m.Control(command, filter); err != nil {
+	if err := tracker.Control(command, filter); err != nil {
 		fmt.Fprintf(os.Stderr, "Media player control failed: %s\n", err)
 	}
 }

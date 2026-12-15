@@ -12,6 +12,9 @@ import (
 //go:embed assets/window-unavailable.png
 var windowUnavailableIcon []byte
 
+// window IDs are never zero, neither on X11 nor on GNOME
+const noWindowShown = uint64(0)
+
 // RecentWindowWidget is a widget displaying a recently activated window.
 type RecentWindowWidget struct {
 	*ButtonWidget
@@ -20,6 +23,7 @@ type RecentWindowWidget struct {
 	selected  bool // show the window selected by the window actions instead
 	showTitle bool
 
+	// noWindowShown while the widget is blank or shows the unavailable icon
 	lastID uint64
 
 	unavailableIcon  image.Image
@@ -78,7 +82,7 @@ func (w *RecentWindowWidget) RequiresUpdate() bool {
 	}
 
 	// the window it showed is gone
-	return w.lastID != 0 || w.BaseWidget.RequiresUpdate()
+	return w.lastID != noWindowShown || w.BaseWidget.RequiresUpdate()
 }
 
 // Update renders the widget.
@@ -87,7 +91,7 @@ func (w *RecentWindowWidget) Update() error {
 
 	if !windowSourceAvailable {
 		w.showsUnavailable = true
-		w.lastID = 0
+		w.lastID = noWindowShown
 		w.label = ""
 		w.SetImage(w.unavailableIcon)
 		return w.ButtonWidget.Update()
@@ -114,7 +118,7 @@ func (w *RecentWindowWidget) Update() error {
 		return w.ButtonWidget.Update()
 	}
 
-	w.lastID = 0
+	w.lastID = noWindowShown
 	return w.render(w.dev, img)
 }
 

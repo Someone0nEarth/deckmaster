@@ -86,8 +86,8 @@ func eventLoop(dev *streamdeck.Device, tch chan interface{}, sch chan SessionEve
 
 	var keyStates sync.Map
 
-	// why the session wants the device to sleep, and whether it is asleep
-	// because of that (and not on its own or by an action)
+	// sleptBySession: asleep because of the session, not by the sleep
+	// timeout or an action, so only then the session wakes it up again
 	var locked, suspended, sleptBySession bool
 	keyTimestamps := make(map[uint8]time.Time)
 
@@ -102,8 +102,6 @@ func eventLoop(dev *streamdeck.Device, tch chan interface{}, sch chan SessionEve
 
 		case k, ok := <-kch:
 			if !ok {
-				// the device is gone (unplugged, suspended): wait for it
-				// to come back
 				fmt.Fprintln(os.Stderr, "Lost connection to the Stream Deck, waiting for it to return...")
 				kch, err = reconnect(dev, sigs)
 				if err != nil {
@@ -212,9 +210,7 @@ func eventLoop(dev *streamdeck.Device, tch chan interface{}, sch chan SessionEve
 }
 
 // reconnect waits for the device to return, opens it again and repaints the
-// current deck. The device is looked up anew, because it gets a new path when
-// it is plugged in again. Returns a nil channel if a signal asked to quit
-// while waiting.
+// current deck. Returns a nil channel if a signal asked to quit while waiting.
 func reconnect(dev *streamdeck.Device, sigs chan os.Signal) (chan streamdeck.Key, error) {
 	serial := dev.Serial
 	_ = dev.Close()
@@ -226,46 +222,47 @@ func reconnect(dev *streamdeck.Device, sigs chan os.Signal) (chan streamdeck.Key
 		case <-time.After(reconnectInterval):
 		}
 
-		devs, err := streamdeck.Devices()
+		// looked up anew: a device that is plugged in again has a new path
+		attached, err := streamdeck.Devices()
 		if err != nil {
 			continue
 		}
-		for _, d := range devs {
-			if d.Serial != serial {
+		for _, candidate := range attached {
+			if candidate.Serial != serial {
 				continue
 			}
-			if err := d.Open(); err != nil {
+			if err := candidate.Open(); err != nil {
 				verbosef("Stream Deck is back, but can't be opened yet: %s", err)
 				break
 			}
-			if err := setupDevice(&d); err != nil {
+			if err := setupDevice(&candidate); err != nil {
 				verbosef("Stream Deck is back, but can't be set up yet: %s", err)
-				_ = d.Close()
+				_ = candidate.Close()
 				break
 			}
 
-			// widgets hold on to the device pointer
-			*dev = d
-			kch, err := dev.ReadKeys()
+			// replaced in place: the widgets hold on to the device pointer
+			*dev = candidate
+			keys, err := dev.ReadKeys()
 			if err != nil {
 				return nil, err
 			}
 
-			nd, err := LoadDeck(dev, ".", deck.File)
+			reloaded, err := LoadDeck(dev, ".", deck.File)
 			if err != nil {
-				return nil, fmt.Errorf("Can't load deck: %s", err)
+				return nil, fmt.Errorf("can't load deck: %s", err)
 			}
-			deck = nd
+			deck = reloaded
 			deck.updateWidgets()
 
 			verbosef("Reconnected to device with serial %s", serial)
-			return kch, nil
+			return keys, nil
 		}
 	}
 }
 
-// setupDevice resets an opened device and applies brightness and sleep
-// settings.
+// setupDevice resets an opened device and applies the brightness and sleep
+// flags.
 func setupDevice(dev *streamdeck.Device) error {
 	if err := dev.Reset(); err != nil {
 		return err

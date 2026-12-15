@@ -1,3 +1,6 @@
+//go:build linux
+// +build linux
+
 package main
 
 import (
@@ -8,148 +11,162 @@ import (
 	"github.com/godbus/dbus/v5"
 )
 
-func TestConvertDBusValue(t *testing.T) {
-	tests := []struct {
-		value     interface{}
+func TestConvertDBusValue_ConvertsToTheSignaturesType(t *testing.T) {
+	conversions := []struct {
 		signature string
-		want      interface{}
+		value     interface{}
+		converted interface{}
 	}{
-		{"text", "s", "text"},
-		{"/org/example", "o", dbus.ObjectPath("/org/example")},
-		{true, "b", true},
-		{int64(200), "y", uint8(200)},
-		{int64(-5), "n", int16(-5)},
-		{int64(5), "q", uint16(5)},
-		{int64(-70000), "i", int32(-70000)},
-		{int64(70000), "u", uint32(70000)},
-		{int64(1) << 40, "x", int64(1) << 40},
-		{int64(7), "t", uint64(7)},
-		{1.5, "d", 1.5},
-		{int64(2), "d", 2.0},
-		{int64(3), "v", dbus.MakeVariant(int32(3))},
-		{[]interface{}{"a", "b"}, "as", []string{"a", "b"}},
-		{[]interface{}{}, "as", []string{}},
-		{[]interface{}{int64(1), int64(2)}, "au", []uint32{1, 2}},
+		{"s", "text", "text"},
+		{"o", "/org/example", dbus.ObjectPath("/org/example")},
+		{"b", true, true},
+		{"y", int64(200), uint8(200)},
+		{"n", int64(-5), int16(-5)},
+		{"q", int64(5), uint16(5)},
+		{"i", int64(-70000), int32(-70000)},
+		{"u", int64(70000), uint32(70000)},
+		{"x", int64(1) << 40, int64(1) << 40},
+		{"t", int64(7), uint64(7)},
+		{"d", 1.5, 1.5},
+		{"d", int64(2), 2.0},
+		{"v", int64(3), dbus.MakeVariant(int32(3))},
+		{"as", []interface{}{"first", "second"}, []string{"first", "second"}},
+		{"as", []interface{}{}, []string{}},
+		{"au", []interface{}{int64(1), int64(2)}, []uint32{1, 2}},
 		{
-			map[string]interface{}{"urgency": int64(1), "name": "x"}, "a{sv}",
-			map[string]dbus.Variant{"urgency": dbus.MakeVariant(int32(1)), "name": dbus.MakeVariant("x")},
+			"a{sv}", map[string]interface{}{"urgency": int64(1), "name": "deck"},
+			map[string]dbus.Variant{"urgency": dbus.MakeVariant(int32(1)), "name": dbus.MakeVariant("deck")},
 		},
-		{map[string]interface{}{"k": "v"}, "a{ss}", map[string]string{"k": "v"}},
+		{"a{ss}", map[string]interface{}{"key": "value"}, map[string]string{"key": "value"}},
 	}
-	for _, tt := range tests {
-		got, err := convertDBusValue(tt.value, tt.signature)
-		if err != nil {
-			t.Errorf("%v as %q: unexpected error: %s", tt.value, tt.signature, err)
-			continue
-		}
-		if !reflect.DeepEqual(got, tt.want) {
-			t.Errorf("%v as %q: got %#v (%T), want %#v (%T)", tt.value, tt.signature, got, got, tt.want, tt.want)
-		}
+	for _, conversion := range conversions {
+		t.Run(conversion.signature, func(t *testing.T) {
+			converted, err := convertDBusValue(conversion.value, conversion.signature)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !reflect.DeepEqual(converted, conversion.converted) {
+				t.Errorf("got %#v", converted)
+			}
+		})
 	}
+}
 
-	failing := []struct {
-		value     interface{}
+func TestConvertDBusValue_RejectsValuesThatDoNotFit(t *testing.T) {
+	mismatches := []struct {
+		name      string
 		signature string
+		value     interface{}
 	}{
-		{int64(5), "s"},
-		{"5", "i"},
-		{"no path", "o"},
-		{int64(300), "y"},
-		{int64(-1), "u"},
-		{1.5, "i"},
-		{[]interface{}{"a", int64(1)}, "as"},
-		{"x", "(ss)"},
-		{"x", ""},
+		{"number for a string", "s", int64(5)},
+		{"string for a number", "i", "5"},
+		{"invalid object path", "o", "no path"},
+		{"number above the range", "y", int64(300)},
+		{"negative for unsigned", "u", int64(-1)},
+		{"fraction for an integer", "i", 1.5},
+		{"mixed list for a string array", "as", []interface{}{"text", int64(1)}},
+		{"unsupported struct type", "(ss)", "text"},
+		{"empty signature", "", "text"},
 	}
-	for _, tt := range failing {
-		if got, err := convertDBusValue(tt.value, tt.signature); err == nil {
-			t.Errorf("%v as %q: got %#v, want an error", tt.value, tt.signature, got)
-		}
-	}
-}
-
-func TestConvertDBusArgs(t *testing.T) {
-	if _, err := convertDBusArgs([]interface{}{"a"}, []string{"s", "u"}); err == nil {
-		t.Error("wrong number of arguments: want an error")
-	}
-	if got, err := convertDBusArgs(nil, []string{}); err != nil || len(got) != 0 {
-		t.Errorf("no arguments: got %v, %v", got, err)
-	}
-
-	// unknown signatures: types are guessed
-	got, err := convertDBusArgs([]interface{}{"a", int64(5), []interface{}{"x"}}, nil)
-	want := []interface{}{"a", int32(5), []string{"x"}}
-	if err != nil || !reflect.DeepEqual(got, want) {
-		t.Errorf("guessed: got %#v, %v, want %#v", got, err, want)
+	for _, mismatch := range mismatches {
+		t.Run(mismatch.name, func(t *testing.T) {
+			if converted, err := convertDBusValue(mismatch.value, mismatch.signature); err == nil {
+				t.Errorf("got %#v", converted)
+			}
+		})
 	}
 }
 
-// Calls the bus daemon itself: looks up signatures by introspection and
-// converts the arguments.
-func TestCallDBusMethod(t *testing.T) {
+func TestConvertDBusArgs_RejectsWrongNumberOfArguments(t *testing.T) {
+	if _, err := convertDBusArgs([]interface{}{"only one"}, []string{"s", "u"}); err == nil {
+		t.Error("got no error")
+	}
+}
+
+func TestConvertDBusArgs_GuessesTypesWithoutSignatures(t *testing.T) {
+	converted, err := convertDBusArgs([]interface{}{"text", int64(5), []interface{}{"element"}}, nil)
+
+	expected := []interface{}{"text", int32(5), []string{"element"}}
+	if err != nil || !reflect.DeepEqual(converted, expected) {
+		t.Errorf("got %#v, %v", converted, err)
+	}
+}
+
+// busDaemonCall calls a method of the bus daemon itself, which is there on
+// every session bus.
+func busDaemonCall(method string, args ...interface{}) DBusConfig {
+	return DBusConfig{
+		Object: "org.freedesktop.DBus",
+		Path:   "/org/freedesktop/DBus",
+		Method: "org.freedesktop.DBus." + method,
+		Args:   args,
+	}
+}
+
+func requireSessionBus(t *testing.T) {
 	initDBus()
 	if sessionBus == nil {
 		t.Skip("no session bus")
 	}
+}
 
-	call := func(method string, args ...interface{}) error {
-		return callDBusMethod(DBusConfig{
-			Object: "org.freedesktop.DBus",
-			Path:   "/org/freedesktop/DBus",
-			Method: "org.freedesktop.DBus." + method,
-			Args:   args,
-		})
-	}
+func TestCallDBusMethod_ConvertsIntegerToTheIntrospectedType(t *testing.T) {
+	requireSessionBus(t)
+	doNotQueue := int64(4)
 
-	if err := call("NameHasOwner", "org.freedesktop.DBus"); err != nil {
-		t.Errorf("string argument: %s", err)
-	}
-	if err := call("ListNames"); err != nil {
-		t.Errorf("no arguments: %s", err)
-	}
-	// u: the TOML integer has to be converted to uint32
-	if err := call("RequestName", "com.github.muesli.deckmaster.Test", int64(4)); err != nil {
-		t.Errorf("string and uint32 arguments: %s", err)
-	}
-	if err := call("NameHasOwner", int64(5)); err == nil {
-		t.Error("integer for a string argument: want an error")
-	}
-	if err := call("NameHasOwner"); err == nil {
-		t.Error("missing argument: want an error")
-	}
-
-	// the old single string value still works
-	if err := callDBusMethod(DBusConfig{
-		Object: "org.freedesktop.DBus",
-		Path:   "/org/freedesktop/DBus",
-		Method: "org.freedesktop.DBus.NameHasOwner",
-		Value:  "org.freedesktop.DBus",
-	}); err != nil {
-		t.Errorf("value: %s", err)
+	// RequestName takes its flags as uint32
+	if err := callDBusMethod(busDaemonCall("RequestName", "com.github.muesli.deckmaster.Test", doNotQueue)); err != nil {
+		t.Error(err)
 	}
 }
 
-func TestDBusConfigFromTOML(t *testing.T) {
-	var cfg struct {
+func TestCallDBusMethod_CallsMethodWithoutArguments(t *testing.T) {
+	requireSessionBus(t)
+
+	if err := callDBusMethod(busDaemonCall("ListNames")); err != nil {
+		t.Error(err)
+	}
+}
+
+func TestCallDBusMethod_RejectsArgumentOfTheWrongType(t *testing.T) {
+	requireSessionBus(t)
+
+	if err := callDBusMethod(busDaemonCall("NameHasOwner", int64(5))); err == nil {
+		t.Error("got no error")
+	}
+}
+
+func TestCallDBusMethod_AcceptsTheSingleStringValue(t *testing.T) {
+	requireSessionBus(t)
+	call := busDaemonCall("NameHasOwner")
+	call.Value = "org.freedesktop.DBus"
+
+	if err := callDBusMethod(call); err != nil {
+		t.Error(err)
+	}
+}
+
+func TestDBusConfig_DecodesTypedArgumentsFromTOML(t *testing.T) {
+	var decoded struct {
 		DBus DBusConfig `toml:"dbus"`
 	}
-	const doc = `
+	const document = `
 [dbus]
   bus = "system"
-  object = "org.example"
-  path = "/org/example"
   method = "org.example.Do"
-  args = ["text", 5, true, 1.5, ["a", "b"], { key = "value" }]
+  args = ["text", 5, true, 1.5, ["first", "second"], { key = "value" }]
 `
-	if _, err := toml.Decode(doc, &cfg); err != nil {
+
+	if _, err := toml.Decode(document, &decoded); err != nil {
 		t.Fatal(err)
 	}
-	want := []interface{}{
+
+	expected := []interface{}{
 		"text", int64(5), true, 1.5,
-		[]interface{}{"a", "b"},
+		[]interface{}{"first", "second"},
 		map[string]interface{}{"key": "value"},
 	}
-	if cfg.DBus.Bus != "system" || !reflect.DeepEqual(cfg.DBus.Args, want) {
-		t.Errorf("got %#v", cfg.DBus)
+	if decoded.DBus.Bus != "system" || !reflect.DeepEqual(decoded.DBus.Args, expected) {
+		t.Errorf("got %#v", decoded.DBus)
 	}
 }

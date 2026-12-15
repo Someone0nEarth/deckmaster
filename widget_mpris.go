@@ -1,11 +1,24 @@
 package main
 
 import (
+	"fmt"
 	"image"
 	"image/color"
 	"strings"
 	"time"
 )
+
+// fields of a media player the mpris widget can show
+const (
+	mprisFieldTitle  = "title"
+	mprisFieldArtist = "artist"
+	mprisFieldAlbum  = "album"
+	mprisFieldStatus = "status"
+	mprisFieldPlayer = "player"
+)
+
+// shown in place of the first field while no player is running
+const mprisNoPlayer = "-"
 
 // MprisWidget is a widget displaying what a media player is playing.
 type MprisWidget struct {
@@ -21,14 +34,13 @@ type MprisWidget struct {
 	lastVersion uint64
 	painted     bool
 
-	// a text too long for its line scrolls
 	lastText  string
 	textSince time.Time
 	scrolling bool
 }
 
 // NewMprisWidget returns a new MprisWidget.
-func NewMprisWidget(bw *BaseWidget, opts WidgetConfig) *MprisWidget {
+func NewMprisWidget(bw *BaseWidget, opts WidgetConfig) (*MprisWidget, error) {
 	var player string
 	_ = ConfigValue(opts.Config["player"], &player)
 	var fields, fonts, frameReps []string
@@ -39,22 +51,28 @@ func NewMprisWidget(bw *BaseWidget, opts WidgetConfig) *MprisWidget {
 	_ = ConfigValue(opts.Config["color"], &colors)
 
 	if len(fields) == 0 {
-		fields = []string{"title", "artist"}
+		fields = []string{mprisFieldTitle, mprisFieldArtist}
 		if len(fonts) == 0 {
 			fonts = []string{"bold", "regular"}
+		}
+	}
+	for index, field := range fields {
+		fields[index] = strings.ToLower(strings.TrimSpace(field))
+		switch fields[index] {
+		case mprisFieldTitle, mprisFieldArtist, mprisFieldAlbum, mprisFieldStatus, mprisFieldPlayer:
+		default:
+			return nil, fmt.Errorf("unknown field %q in the show option of the mpris widget", field)
 		}
 	}
 
 	layout := NewLayout(bw.getMaxImageSize().Dx(), bw.getMaxImageSize().Dy())
 	frames := layout.FormatLayout(frameReps, len(fields))
 
-	for i := 0; i < len(fields); i++ {
-		if len(fonts) < i+1 {
-			fonts = append(fonts, "regular")
-		}
-		if len(colors) < i+1 {
-			colors = append(colors, DefaultColor)
-		}
+	for len(fonts) < len(fields) {
+		fonts = append(fonts, "regular")
+	}
+	for len(colors) < len(fields) {
+		colors = append(colors, DefaultColor)
 	}
 
 	return &MprisWidget{
@@ -65,10 +83,11 @@ func NewMprisWidget(bw *BaseWidget, opts WidgetConfig) *MprisWidget {
 		frames:     frames,
 		colors:     colors,
 		players:    watchMediaPlayers(),
-	}
+	}, nil
 }
 
-// RequiresUpdate returns true when the state of the media players changed.
+// RequiresUpdate returns true when the state of the media players changed,
+// or a line is scrolling.
 func (w *MprisWidget) RequiresUpdate() bool {
 	if !w.painted {
 		return true
@@ -92,15 +111,16 @@ func (w *MprisWidget) Update() error {
 	w.painted = true
 
 	lines := make([]string, len(w.fields))
-	for i, field := range w.fields {
+	for index, field := range w.fields {
 		if found {
-			lines[i] = mprisField(player, field)
-		} else if i == 0 {
-			lines[i] = "-"
+			lines[index] = mprisField(player, field)
 		}
 	}
+	if !found {
+		lines[0] = mprisNoPlayer
+	}
 
-	// scrolling starts over when the text changes
+	// a new text starts scrolling from its beginning
 	if text := strings.Join(lines, "\n"); text != w.lastText {
 		w.lastText = text
 		w.textSince = time.Now()
@@ -108,13 +128,13 @@ func (w *MprisWidget) Update() error {
 	elapsed := time.Since(w.textSince)
 
 	w.scrolling = false
-	for i, str := range lines {
-		c := w.colors[i]
-		if found && player.Status != "Playing" {
-			c = dimColor(c)
+	for index, line := range lines {
+		lineColor := w.colors[index]
+		if found && player.Status != mprisPlaying {
+			lineColor = dimColor(lineColor)
 		}
 
-		if drawTicker(img, w.frames[i], fontByName(w.fonts[i]), str, w.dev.DPI, c, elapsed) {
+		if drawTicker(img, w.frames[index], fontByName(w.fonts[index]), line, w.dev.DPI, lineColor, elapsed) {
 			w.scrolling = true
 		}
 	}
@@ -122,28 +142,29 @@ func (w *MprisWidget) Update() error {
 	return w.render(w.dev, img)
 }
 
-// mprisField returns the text of a field ("title", "artist", "album",
-// "status", "player") of the player.
-func mprisField(p MediaPlayer, field string) string {
-	var str string
-	switch strings.ToLower(strings.TrimSpace(field)) {
-	case "title":
-		str = p.Title
-	case "artist":
-		str = p.Artist
-	case "album":
-		str = p.Album
-	case "status":
-		str = p.Status
-	case "player":
-		str, _, _ = strings.Cut(p.Name, ".")
+// mprisField returns the text of a field of the player.
+func mprisField(player MediaPlayer, field string) string {
+	switch field {
+	case mprisFieldTitle:
+		return player.Title
+	case mprisFieldArtist:
+		return player.Artist
+	case mprisFieldAlbum:
+		return player.Album
+	case mprisFieldStatus:
+		return player.Status
+	case mprisFieldPlayer:
+		// browsers append an instance: "firefox.instance_1_23"
+		application, _, _ := strings.Cut(player.Name, ".")
+		return application
+	default:
+		panic(fmt.Sprintf("unexpected value: %v", field))
 	}
-
-	return str
 }
 
 // dimColor returns the color at half its brightness.
-func dimColor(c color.Color) color.Color {
-	r, g, b, a := c.RGBA()
-	return color.RGBA64{uint16(r / 2), uint16(g / 2), uint16(b / 2), uint16(a)}
+func dimColor(original color.Color) color.Color {
+	red, green, blue, alpha := original.RGBA()
+	// RGBA returns 16 bit values in 32 bits
+	return color.RGBA64{uint16(red / 2), uint16(green / 2), uint16(blue / 2), uint16(alpha)} //nolint:gosec
 }

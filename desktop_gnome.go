@@ -21,6 +21,8 @@ const (
 	gnomeInterface = "com.github.deckmaster.Windows"
 
 	gnomeIconSize = 144
+	// reported by the extension while no window has the focus
+	gnomeNoWindow = uint64(0)
 
 	nameOwnerChangedSignal = "org.freedesktop.DBus.NameOwnerChanged"
 )
@@ -130,8 +132,7 @@ func (g *Gnome) announce(events chan interface{}, running bool) {
 
 	var window Window
 	err := g.windows.Call(gnomeInterface+".ActiveWindow", 0).Store(&window.ID, &window.Class, &window.Name)
-	// the extension reports ID 0 while no window has the focus
-	if err != nil || window.ID == 0 {
+	if err != nil || window.ID == gnomeNoWindow {
 		return
 	}
 	window.Icon = g.icon(window.ID)
