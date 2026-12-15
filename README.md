@@ -326,8 +326,9 @@ paused. To control the player with it, give the key an `mpris` action.
     show = "title;artist" # optional: title, artist, album, status, player
     font = "bold;regular" # optional
     color = "#fefefe;#fefefe" # optional
-    layout = "0x0+72x36;0x36+72x36" # optional
 ```
+
+A line too long for the key or segment scrolls back and forth.
 
 #### Brightness
 

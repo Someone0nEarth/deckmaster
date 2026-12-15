@@ -6,6 +6,7 @@ import (
 	"image/color"
 	"math"
 	"os"
+	"time"
 
 	"github.com/golang/freetype"
 	"golang.org/x/image/font"
@@ -56,6 +57,21 @@ func (l *ButtonLayout) AddText(text string, font *truetype.Font, fontColor color
 		l.infoElement = NewWidgetElement(l.dpi)
 	}
 	l.infoElement.addTextSegment(text, font, fontColor, alignmentX, centerVertically)
+}
+
+// AddTicker adds a line of text to the info element that scrolls if it is too
+// long. elapsed is the time since the text was first shown.
+func (l *ButtonLayout) AddTicker(text string, font *truetype.Font, fontColor color.Color, elapsed time.Duration) {
+	if l.infoElement == nil {
+		l.infoElement = NewWidgetElement(l.dpi)
+	}
+	l.infoElement.addTickerSegment(text, font, fontColor, elapsed)
+}
+
+// Scrolls reports whether the image created last has scrolling text and thus
+// needs repainting.
+func (l *ButtonLayout) Scrolls() bool {
+	return l.infoElement != nil && l.infoElement.scrolling
 }
 
 // CreateImage creates and return the image for the layout.
@@ -170,6 +186,21 @@ func (l *ScreenSegmentLayout) AddBlank() {
 	}
 
 	l.infoElement.addBlankSegment()
+}
+
+// AddTicker adds a line of text to the info element that scrolls if it is too
+// long. elapsed is the time since the text was first shown.
+func (l *ScreenSegmentLayout) AddTicker(text string, font *truetype.Font, fontColor color.Color, elapsed time.Duration) {
+	if l.infoElement == nil {
+		l.infoElement = NewWidgetElement(l.dpi)
+	}
+	l.infoElement.addTickerSegment(text, font, fontColor, elapsed)
+}
+
+// Scrolls reports whether the image created last has scrolling text and thus
+// needs repainting.
+func (l *ScreenSegmentLayout) Scrolls() bool {
+	return l.infoElement != nil && l.infoElement.scrolling
 }
 
 // CreateImage creates and return the image for the layout.

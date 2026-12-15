@@ -6,6 +6,8 @@ import (
 	"image/color"
 	"strings"
 	"time"
+
+	"github.com/golang/freetype/truetype"
 )
 
 // fields of a media player the mpris widget can show
@@ -27,7 +29,6 @@ type MprisWidget struct {
 	player string
 	fields []string
 	fonts  []string
-	frames []image.Rectangle
 	colors []color.Color
 
 	players     *MediaPlayers
@@ -43,10 +44,9 @@ type MprisWidget struct {
 func NewMprisWidget(bw *BaseWidget, opts WidgetConfig) (*MprisWidget, error) {
 	var player string
 	_ = ConfigValue(opts.Config["player"], &player)
-	var fields, fonts, frameReps []string
+	var fields, fonts []string
 	_ = ConfigValue(opts.Config["show"], &fields)
 	_ = ConfigValue(opts.Config["font"], &fonts)
-	_ = ConfigValue(opts.Config["layout"], &frameReps)
 	var colors []color.Color
 	_ = ConfigValue(opts.Config["color"], &colors)
 
@@ -65,9 +65,6 @@ func NewMprisWidget(bw *BaseWidget, opts WidgetConfig) (*MprisWidget, error) {
 		}
 	}
 
-	layout := NewLayout(bw.getMaxImageSize().Dx(), bw.getMaxImageSize().Dy())
-	frames := layout.FormatLayout(frameReps, len(fields))
-
 	for len(fonts) < len(fields) {
 		fonts = append(fonts, "regular")
 	}
@@ -80,7 +77,6 @@ func NewMprisWidget(bw *BaseWidget, opts WidgetConfig) (*MprisWidget, error) {
 		player:     player,
 		fields:     fields,
 		fonts:      fonts,
-		frames:     frames,
 		colors:     colors,
 		players:    watchMediaPlayers(),
 	}, nil
@@ -98,10 +94,16 @@ func (w *MprisWidget) RequiresUpdate() bool {
 	return w.players != nil && w.players.Version() != w.lastVersion
 }
 
+// tickerLayout is what the layouts for a key and for a touch screen segment
+// have in common.
+type tickerLayout interface {
+	AddTicker(text string, font *truetype.Font, fontColor color.Color, elapsed time.Duration)
+	CreateImage(bounds image.Rectangle) image.Image
+	Scrolls() bool
+}
+
 // Update renders the widget.
 func (w *MprisWidget) Update() error {
-	img := image.NewRGBA(w.getMaxImageSize())
-
 	var player MediaPlayer
 	found := false
 	if w.players != nil {
@@ -127,17 +129,22 @@ func (w *MprisWidget) Update() error {
 	}
 	elapsed := time.Since(w.textSince)
 
-	w.scrolling = false
+	var layout tickerLayout
+	if w.screenSegmentIndex != nil {
+		layout = NewScreenSegmentLayout(w.dev.ScreenDPI)
+	} else {
+		layout = NewButtonLayout(w.dev.DPI)
+	}
 	for index, line := range lines {
 		lineColor := w.colors[index]
 		if found && player.Status != mprisPlaying {
 			lineColor = dimColor(lineColor)
 		}
-
-		if drawTicker(img, w.frames[index], fontByName(w.fonts[index]), line, w.dev.DPI, lineColor, elapsed) {
-			w.scrolling = true
-		}
+		layout.AddTicker(line, fontByName(w.fonts[index]), lineColor, elapsed)
 	}
+
+	img := layout.CreateImage(w.getMaxImageSize())
+	w.scrolling = layout.Scrolls()
 
 	return w.render(w.dev, img)
 }

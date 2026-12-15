@@ -11,7 +11,7 @@ import (
 
 const (
 	// how far a too long text gets shrunk before it starts to scroll
-	tickerMinScale = 0.7
+	tickerMinScale = 0.5
 	tickerInterval = 100 * time.Millisecond
 )
 
@@ -57,9 +57,6 @@ func drawTicker(img *image.RGBA, bounds image.Rectangle, ttf *truetype.Font, tex
 	if text == "" {
 		return false
 	}
-	padding := bounds.Dx() / 25
-	bounds.Min.X += padding
-	bounds.Max.X -= padding
 
 	textWidth := func(fontsize float64) int {
 		extent, err := ftContext(img, ttf, dpi, fontsize).DrawString(text, freetype.Pt(0, 0))

@@ -3,6 +3,7 @@ package main
 import (
 	"image"
 	"image/color"
+	"time"
 
 	"github.com/golang/freetype/truetype"
 )
@@ -16,6 +17,8 @@ type WidgetElement struct {
 	dpi                uint
 	segmentPositionY   uint
 	segments           []elementSegment
+	// set while drawing, by a ticker segment whose text does not fit
+	scrolling bool
 }
 
 // NewWidgetElement new WidgetElement
@@ -26,6 +29,7 @@ func NewWidgetElement(dpi uint) *WidgetElement {
 // drawElement draws the element into the target image within the bound at the position.
 func (e *WidgetElement) drawElement(targetImage *image.RGBA, position image.Point, bounds image.Rectangle) {
 	e.segmentPositionY = 0
+	e.scrolling = false
 	e.img = image.NewRGBA(image.Rect(0, 0, bounds.Dx(), bounds.Dy()))
 
 	e.calculateSegmentsInterspace()
@@ -63,6 +67,18 @@ func (e *WidgetElement) addTextSegment(text string, font *truetype.Font, fontCol
 		fontColor:        fontColor,
 		alignmentX:       alignmentX,
 		centerVertically: centerVertically,
+	}
+	e.segments = append(e.segments, &segment)
+}
+
+// addTickerSegment adds a line of text that scrolls back and forth if it is
+// too long. elapsed is the time since the text was first shown.
+func (e *WidgetElement) addTickerSegment(text string, font *truetype.Font, fontColor color.Color, elapsed time.Duration) {
+	segment := tickerSegment{
+		text:      text,
+		font:      font,
+		fontColor: fontColor,
+		elapsed:   elapsed,
 	}
 	e.segments = append(e.segments, &segment)
 }
@@ -183,6 +199,22 @@ func (s *textSegment) draw(element *WidgetElement) {
 	y := int(element.segmentPositionY) + int(element.segmentHeight) - descent
 
 	drawString2(element.img, bounds, s.font, s.text, element.dpi, fontsize, s.fontColor, image.Pt(x, y), centerHorizontally, s.centerVertically)
+}
+
+type tickerSegment struct {
+	text      string
+	font      *truetype.Font
+	fontColor color.Color
+	elapsed   time.Duration
+}
+
+func (s *tickerSegment) draw(element *WidgetElement) {
+	top := int(element.segmentPositionY)
+	bounds := image.Rect(0, top, int(element.width()), top+int(element.segmentHeight))
+
+	if drawTicker(element.img, bounds, s.font, s.text, element.dpi, s.fontColor, s.elapsed) {
+		element.scrolling = true
+	}
 }
 
 type blankSegment struct {
