@@ -95,6 +95,25 @@ branch meant for upstream by pinning an older `x/image`.
 script) to `~/.local/share/gnome-shell/extensions/`. On Wayland the shell only
 finds a new or changed extension after the next login.
 
+## Open: let a deck bring its own images for widgets that draw themselves
+
+`top` draws its tile in code: shape, gloss, margin and text positions are fixed
+in `widget_top.go`. On 2026-12-27 the key icons of a deck were made 6 px smaller,
+which took new images for the icon keys but a code change, the `margin` option,
+for the CPU and memory keys.
+
+A deck should be able to restyle such a widget from its own files. A starting
+point for `top`:
+
+- an image for the empty tile and one for the filled tile; the widget shows the
+  filled one from the bottom up to the current value
+- a `layout` for the number and the label, as `time` and `command` have
+- without these options the widget draws its tile as it does today
+
+`margin` is not needed for a deck that brings its own images. Which other
+widgets should take images is undecided; the percentage bar of `brightness` is
+also drawn in code.
+
 ## Optional: lint debt in widget_brightness.go
 
 The convention review flags pre-existing findings there — doc comments that
