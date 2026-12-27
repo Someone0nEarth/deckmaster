@@ -69,8 +69,9 @@ func TestRecentWindowKey_LongNameIsCutOffWithAnEllipsis(t *testing.T) {
 		if !strings.HasSuffix(widget.label, ellipsis) || !strings.HasPrefix(title, strings.TrimSuffix(widget.label, ellipsis)) {
 			t.Errorf("%d px: label %q", device.Pixels, widget.label)
 		}
-		if name := whiteBounds(img, img.Bounds()); name.Empty() || !name.In(img.Bounds()) {
-			t.Errorf("%d px: name covers %v", device.Pixels, name)
+		bounds := img.Bounds()
+		if name := whiteBounds(img, bounds); name.Empty() || name.Min.X == bounds.Min.X || name.Max.X == bounds.Max.X {
+			t.Errorf("%d px: name covers %v of a %v key", device.Pixels, name, bounds.Size())
 		}
 	}
 }

@@ -24,8 +24,20 @@ func TestEllipsize_CutsALongTextToTheWidthAndMarksTheCut(t *testing.T) {
 	}
 }
 
-func TestEllipsize_CutsBetweenCharactersAndDropsTheSpaceBeforeTheCut(t *testing.T) {
+func TestEllipsize_DropsTheSpaceBeforeTheCut(t *testing.T) {
 	if shortened := ellipsize("Übersicht über Änderungen", 110, tenPixelsPerCharacter); shortened != "Übersicht…" {
+		t.Errorf("got %q", shortened)
+	}
+}
+
+// tenPixelsPerByte measures every byte as ten pixels wide, so cutting a
+// character apart would save width.
+func tenPixelsPerByte(text string) int {
+	return len(text) * 10
+}
+
+func TestEllipsize_KeepsEveryCharacterWhole(t *testing.T) {
+	if shortened := ellipsize("abcÜdef", 70, tenPixelsPerByte); shortened != "abc…" {
 		t.Errorf("got %q", shortened)
 	}
 }
