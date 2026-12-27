@@ -76,6 +76,15 @@ func (w *ButtonWidget) SetImage(img image.Image) {
 
 // Update renders the widget.
 func (w *ButtonWidget) Update() error {
+	img, err := w.image()
+	if err != nil {
+		return err
+	}
+	return w.render(w.dev, img)
+}
+
+// image draws the icon and the label.
+func (w *ButtonWidget) image() (image.Image, error) {
 	imageSize := w.getMaxImageSize()
 	imageHeight := imageSize.Dy()
 	imageWidth := imageSize.Dx()
@@ -95,7 +104,7 @@ func (w *ButtonWidget) Update() error {
 				image.Pt(-1, margin))
 
 			if err != nil {
-				return err
+				return nil, err
 			}
 
 			bounds.Min.Y += iconsize + margin
@@ -117,9 +126,9 @@ func (w *ButtonWidget) Update() error {
 			image.Pt(-1, -1))
 
 		if err != nil {
-			return err
+			return nil, err
 		}
 	}
 
-	return w.render(w.dev, img)
+	return img, nil
 }

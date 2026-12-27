@@ -92,9 +92,11 @@ func (w *RecentWindowWidget) Update() error {
 	if !windowSourceAvailable {
 		w.showsUnavailable = true
 		w.lastID = noWindowShown
-		w.label = ""
-		w.SetImage(w.unavailableIcon)
-		return w.ButtonWidget.Update()
+		unavailable, err := w.unavailableImage()
+		if err != nil {
+			return err
+		}
+		return w.render(w.dev, unavailable)
 	}
 	w.showsUnavailable = false
 
@@ -104,22 +106,38 @@ func (w *RecentWindowWidget) Update() error {
 		}
 		w.lastID = recentWindows[i].ID
 
-		var name string
-		if w.showTitle {
-			name = recentWindows[i].Name
-			runes := []rune(name)
-			if len(runes) > 10 {
-				name = string(runes[:10])
-			}
+		window, err := w.windowImage(recentWindows[i])
+		if err != nil {
+			return err
 		}
-
-		w.label = name
-		w.SetImage(recentWindows[i].Icon)
-		return w.ButtonWidget.Update()
+		return w.render(w.dev, window)
 	}
 
 	w.lastID = noWindowShown
 	return w.render(w.dev, img)
+}
+
+// unavailableImage draws the icon telling that windows can't be tracked.
+func (w *RecentWindowWidget) unavailableImage() (image.Image, error) {
+	w.label = ""
+	w.SetImage(w.unavailableIcon)
+	return w.ButtonWidget.image()
+}
+
+// windowImage draws the icon and, with showTitle, the name of a window.
+func (w *RecentWindowWidget) windowImage(window Window) (image.Image, error) {
+	var name string
+	if w.showTitle {
+		name = window.Name
+		runes := []rune(name)
+		if len(runes) > 10 {
+			name = string(runes[:10])
+		}
+	}
+
+	w.label = name
+	w.SetImage(window.Icon)
+	return w.ButtonWidget.image()
 }
 
 // TriggerAction gets called when a button is pressed.
