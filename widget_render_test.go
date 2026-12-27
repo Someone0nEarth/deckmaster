@@ -69,6 +69,16 @@ func TestWidgetImages_RenderAtEveryDeviceSize(t *testing.T) {
 		writeSheet(t, "top-small-keys", rows, image.Rectangle{})
 	})
 
+	t.Run("top on a segment", func(t *testing.T) {
+		bounds := segmentBounds(plusDevice)
+		row := []image.Image{
+			topImage(bounds, plusDevice.DPI, 7, "CPU", DefaultColor, usageFillColor),
+			topImage(bounds, plusDevice.DPI, 29, "MEM", DefaultColor, usageFillColor),
+			topImage(bounds, plusDevice.DPI, 100, "CPU", DefaultColor, usageFillColor),
+		}
+		writeSheet(t, "top-segment", [][]image.Image{row}, bounds)
+	})
+
 	t.Run("brightness on a segment", func(t *testing.T) {
 		device := plusDevice
 		variants := []*BrightnessWidget{

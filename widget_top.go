@@ -83,7 +83,8 @@ func (w *TopWidget) Update() error {
 	return w.render(w.dev, topImage(w.getMaxImageSize(), w.dev.DPI, value, label, w.color, w.fillColor))
 }
 
-// the share of the tile's size each part takes
+// the share of the tile's height each part takes, and of its width the text
+// may take
 const (
 	tileCornerRadius = 0.15
 	topNumberHeight  = 0.34
@@ -94,8 +95,9 @@ const (
 )
 
 // topImage draws a usage value in percent as a graphite tile filled from the
-// bottom, with the number above its label. Every measure follows from the key
-// size.
+// bottom, with the number above its label. Every measure follows from the
+// image's size: a key gets a square tile, a touch screen segment one across its
+// width.
 func topImage(bounds image.Rectangle, dpi uint, value float64, label string, textColor, fillColor color.Color) image.Image {
 	img := image.NewRGBA(bounds)
 
@@ -103,14 +105,14 @@ func topImage(bounds image.Rectangle, dpi uint, value float64, label string, tex
 	// rounded rather than cut off, which gives a 120 px key the 7 px margin of
 	// the key tiles drawn into Plus deck backgrounds
 	margin := int(math.Round(float64(size) / 18))
-	tile := image.Rect(bounds.Min.X+margin, bounds.Min.Y+margin, bounds.Min.X+size-margin, bounds.Min.Y+size-margin)
+	tile := bounds.Inset(margin)
 	fillTop := float64(tile.Max.Y) - float64(tile.Dy())*math.Max(0, math.Min(value, 100))/100
 	drawTile(img, tile, fillTop, fillColor)
 
 	tileSize := float64(tile.Dy())
 	shadow := max(1, size/60)
 	centerX := tile.Min.X + tile.Dx()/2
-	textWidth := tileSize * topTextWidth
+	textWidth := float64(tile.Dx()) * topTextWidth
 
 	number := strconv.FormatInt(int64(value), 10)
 	numberSize := fontSizeForGlyphs(ttfBoldFont, dpi, number, tileSize*topNumberHeight, textWidth)

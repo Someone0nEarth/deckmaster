@@ -48,6 +48,15 @@ func TestTopImage_TileIsCenteredAndFillsMostOfEveryKeySize(t *testing.T) {
 	}
 }
 
+func TestTopImage_TileSpansTheWidthOfATouchScreenSegment(t *testing.T) {
+	bounds := segmentBounds(plusDevice)
+	img := topImage(bounds, plusDevice.DPI, 29, "MEM", DefaultColor, testFillColor)
+
+	if tile := opaqueBounds(img); tile != image.Rect(6, 6, 194, 94) {
+		t.Errorf("tile covers %v of a %v segment", tile, bounds.Size())
+	}
+}
+
 func TestTopImage_FillRisesFromTheBottomWithTheValue(t *testing.T) {
 	bounds := keyBounds(plusDevice)
 	empty := topImage(bounds, plusDevice.DPI, 0, "CPU", DefaultColor, testFillColor)

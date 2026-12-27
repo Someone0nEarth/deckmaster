@@ -266,7 +266,8 @@ Values for `format` are:
 
 This widget shows the current CPU or memory utilization as a graphite tile
 that fills from the bottom, with the percentage and `% CPU` or `% MEM` on it.
-The tile leaves a margin of 1/18 of the key size.
+The tile leaves a margin of 1/18 of the key size; on a touch screen segment it
+spans the segment, with a margin of 1/18 of the segment height.
 
 ```toml
 [keys.widget]
