@@ -19,6 +19,7 @@ type TopWidget struct {
 	mode      string
 	color     color.Color
 	fillColor color.Color
+	margin    int // around the tile in pixels, 0 for the default
 
 	lastValue float64
 }
@@ -32,12 +33,15 @@ func NewTopWidget(bw *BaseWidget, opts WidgetConfig) *TopWidget {
 	var color, fillColor color.Color
 	_ = ConfigValue(opts.Config["color"], &color)
 	_ = ConfigValue(opts.Config["fillColor"], &fillColor)
+	var margin int64
+	_ = ConfigValue(opts.Config["margin"], &margin)
 
 	return &TopWidget{
 		BaseWidget: bw,
 		mode:       mode,
 		color:      color,
 		fillColor:  fillColor,
+		margin:     int(margin),
 	}
 }
 
@@ -80,7 +84,12 @@ func (w *TopWidget) Update() error {
 		w.fillColor = color.RGBA{166, 155, 182, 255}
 	}
 
-	return w.render(w.dev, topImage(w.getMaxImageSize(), w.dev.DPI, value, label, w.color, w.fillColor))
+	bounds := w.getMaxImageSize()
+	margin := w.margin
+	if margin <= 0 || 2*margin >= min(bounds.Dx(), bounds.Dy()) {
+		margin = defaultTileMargin(bounds)
+	}
+	return w.render(w.dev, topImage(bounds, margin, w.dev.DPI, value, label, w.color, w.fillColor))
 }
 
 // the share of the tile's height each part takes, and of its width the text
@@ -94,17 +103,20 @@ const (
 	topTextWidth     = 0.84
 )
 
+// defaultTileMargin returns 1/18 of the image's smaller side, rounded rather
+// than cut off, which gives a 120 px key a margin of 7 px.
+func defaultTileMargin(bounds image.Rectangle) int {
+	return int(math.Round(float64(min(bounds.Dx(), bounds.Dy())) / 18))
+}
+
 // topImage draws a usage value in percent as a graphite tile filled from the
 // bottom, with the number above its label. Every measure follows from the
 // image's size: a key gets a square tile, a touch screen segment one across its
 // width.
-func topImage(bounds image.Rectangle, dpi uint, value float64, label string, textColor, fillColor color.Color) image.Image {
+func topImage(bounds image.Rectangle, margin int, dpi uint, value float64, label string, textColor, fillColor color.Color) image.Image {
 	img := image.NewRGBA(bounds)
 
 	size := min(bounds.Dx(), bounds.Dy())
-	// rounded rather than cut off, which gives a 120 px key the 7 px margin of
-	// the key tiles drawn into Plus deck backgrounds
-	margin := int(math.Round(float64(size) / 18))
 	tile := bounds.Inset(margin)
 	fillTop := float64(tile.Max.Y) - float64(tile.Dy())*math.Max(0, math.Min(value, 100))/100
 	drawTile(img, tile, fillTop, fillColor)

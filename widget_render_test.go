@@ -51,7 +51,7 @@ func TestWidgetImages_RenderAtEveryDeviceSize(t *testing.T) {
 
 		var row []image.Image
 		for _, usage := range values {
-			row = append(row, topImage(bounds, plusDevice.DPI, usage.value, usage.label, DefaultColor, usageFillColor))
+			row = append(row, topImage(bounds, defaultTileMargin(bounds), plusDevice.DPI, usage.value, usage.label, DefaultColor, usageFillColor))
 		}
 		writeSheet(t, "top-plus-key", [][]image.Image{row}, bounds)
 	})
@@ -61,9 +61,9 @@ func TestWidgetImages_RenderAtEveryDeviceSize(t *testing.T) {
 		for _, device := range []streamdeck.Device{originalDevice, miniDevice, xlDevice} {
 			bounds := keyBounds(device)
 			rows = append(rows, []image.Image{
-				topImage(bounds, device.DPI, 7, "CPU", DefaultColor, usageFillColor),
-				topImage(bounds, device.DPI, 29, "MEM", DefaultColor, usageFillColor),
-				topImage(bounds, device.DPI, 100, "CPU", DefaultColor, usageFillColor),
+				topImage(bounds, defaultTileMargin(bounds), device.DPI, 7, "CPU", DefaultColor, usageFillColor),
+				topImage(bounds, defaultTileMargin(bounds), device.DPI, 29, "MEM", DefaultColor, usageFillColor),
+				topImage(bounds, defaultTileMargin(bounds), device.DPI, 100, "CPU", DefaultColor, usageFillColor),
 			})
 		}
 		writeSheet(t, "top-small-keys", rows, image.Rectangle{})
@@ -72,9 +72,9 @@ func TestWidgetImages_RenderAtEveryDeviceSize(t *testing.T) {
 	t.Run("top on a segment", func(t *testing.T) {
 		bounds := segmentBounds(plusDevice)
 		row := []image.Image{
-			topImage(bounds, plusDevice.DPI, 7, "CPU", DefaultColor, usageFillColor),
-			topImage(bounds, plusDevice.DPI, 29, "MEM", DefaultColor, usageFillColor),
-			topImage(bounds, plusDevice.DPI, 100, "CPU", DefaultColor, usageFillColor),
+			topImage(bounds, defaultTileMargin(bounds), plusDevice.DPI, 7, "CPU", DefaultColor, usageFillColor),
+			topImage(bounds, defaultTileMargin(bounds), plusDevice.DPI, 29, "MEM", DefaultColor, usageFillColor),
+			topImage(bounds, defaultTileMargin(bounds), plusDevice.DPI, 100, "CPU", DefaultColor, usageFillColor),
 		}
 		writeSheet(t, "top-segment", [][]image.Image{row}, bounds)
 	})
