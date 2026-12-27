@@ -139,11 +139,14 @@ func calculateIconSizeRatio(numberOfInfoSegments uint) float64 {
 // |   icon   |  info    |
 // | element  | element  |
 // |          |          |
+// |---------------------|
+// | bar element         |
 // +---------------------+
 type ScreenSegmentLayout struct {
 	iconElement  *WidgetElement
 	labelElement *WidgetElement
 	infoElement  *WidgetElement
+	barElement   *WidgetElement
 	dpi          uint
 }
 
@@ -174,10 +177,26 @@ func (l *ScreenSegmentLayout) AddText(text string, font *truetype.Font, fontColo
 	l.infoElement.addTextSegment(text, font, fontColor, alignmentX, centerVertically)
 }
 
+// AddTextSizedFor adds the text to the info element at the biggest font size
+// sizeText fits it with.
+func (l *ScreenSegmentLayout) AddTextSizedFor(text, sizeText string, font *truetype.Font, fontColor color.Color, alignmentX int, centerVertically bool) {
+	if l.infoElement == nil {
+		l.infoElement = NewWidgetElement(l.dpi)
+	}
+	l.infoElement.addTextSegmentSizedFor(text, sizeText, font, fontColor, alignmentX, centerVertically)
+}
+
 // SetLabel sets the label in the label element.
 func (l *ScreenSegmentLayout) SetLabel(text string, font *truetype.Font, fontColor color.Color, alignmentX int, centerVertically bool) {
 	l.labelElement = NewWidgetElement(l.dpi)
 	l.labelElement.addTextSegment(text, font, fontColor, alignmentX, centerVertically)
+}
+
+// SetBar sets a percentage bar with the given value across the whole width,
+// below the icon and info elements.
+func (l *ScreenSegmentLayout) SetBar(percentage uint8) {
+	l.barElement = NewWidgetElement(l.dpi)
+	l.barElement.addPercentageBarSegment(percentage)
 }
 
 // AddBlank adds a blank segment to the info element.
@@ -222,6 +241,7 @@ func (l *ScreenSegmentLayout) CreateImage(bounds image.Rectangle) image.Image {
 	var iconBounds = createRectangle(width, height)
 	var labelBounds = createRectangle(width, height)
 	var infoBounds = createRectangle(width, height)
+	var barBounds = createRectangle(width, height)
 
 	interspaceElements := margin
 
@@ -236,9 +256,20 @@ func (l *ScreenSegmentLayout) CreateImage(bounds image.Rectangle) image.Image {
 		infoPosition.Y += int(labelHeight + interspaceElements)
 	}
 
+	barPosition := initialPosition
+	if l.barElement != nil {
+		barHeight := uint(float64(height) / 5.0)
+
+		barBounds.Max.Y = int(barHeight)
+		iconBounds.Max.Y -= int(barHeight + interspaceElements)
+		infoBounds.Max.Y -= int(barHeight + interspaceElements)
+
+		barPosition.Y += int(height - barHeight)
+	}
+
 	if l.iconElement != nil && l.infoElement != nil {
 		iconBounds.Max.X = int(uint(float64(width)/3.0) - interspaceElements/2)
-		infoBounds.Max.X = int(width - uint(iconBounds.Dx()) - interspaceElements/2)
+		infoBounds.Max.X = int(width - uint(iconBounds.Dx()) - interspaceElements)
 
 		infoPosition.X += iconBounds.Dx() + int(interspaceElements)
 	}
@@ -253,6 +284,10 @@ func (l *ScreenSegmentLayout) CreateImage(bounds image.Rectangle) image.Image {
 
 	if l.infoElement != nil {
 		l.infoElement.drawElement(img, infoPosition, infoBounds)
+	}
+
+	if l.barElement != nil {
+		l.barElement.drawElement(img, barPosition, barBounds)
 	}
 
 	return img

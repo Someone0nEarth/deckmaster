@@ -94,7 +94,11 @@ Go 1.26 is the floor (`go.mod`, and CI builds against it).
 go build
 go test ./...         # some tests talk to the D-Bus session bus and skip without one
 golangci-lint run     # .golangci.yml — .golangci-soft.yml is the advisory set
+DECKMASTER_RENDER_DIR=<folder> go test -run TestWidgetImages ./...
 ```
+
+The last line draws widgets at the key sizes of several Stream Deck models and
+on a touch-screen segment, and writes them as PNG sheets into the folder.
 
 Run it against a deck config: `./deckmaster -deck decks/main.deck`. Example decks
 live in `decks/`; `README.md` is the user-facing configuration reference.

@@ -121,23 +121,74 @@ func (w *RecentWindowWidget) Update() error {
 func (w *RecentWindowWidget) unavailableImage() (image.Image, error) {
 	w.label = ""
 	w.SetImage(w.unavailableIcon)
-	return w.ButtonWidget.image()
+	return w.image()
 }
 
-// windowImage draws the icon and, with showTitle, the name of a window.
+// windowImage draws the icon and, with showTitle, the name of a window: below
+// the icon on a key, beside it on a touch screen segment.
 func (w *RecentWindowWidget) windowImage(window Window) (image.Image, error) {
-	var name string
-	if w.showTitle {
-		name = window.Name
-		runes := []rune(name)
-		if len(runes) > 10 {
-			name = string(runes[:10])
-		}
+	w.label = ""
+	w.SetImage(window.Icon)
+
+	if !w.showTitle || window.Name == "" {
+		return w.image()
+	}
+	if w.screenSegmentIndex != nil {
+		return w.segmentImage(window.Name)
 	}
 
-	w.label = name
-	w.SetImage(window.Icon)
-	return w.ButtonWidget.image()
+	labelBounds := w.labelBounds()
+	size := w.fontsize
+	if size <= 0 {
+		// drawString starts at the size whose em is the label's height and
+		// shrinks it until the label fits the width; a name cut off to fit at
+		// windowNameMinScale of that size shrinks no further
+		size = float64(labelBounds.Dy()) * 72 / float64(w.dev.DPI) * windowNameMinScale
+	}
+	w.label = ellipsize(window.Name, labelBounds.Dx(), textWidth(ttfFont, w.dev.DPI, size))
+	return w.image()
+}
+
+// the share of a segment's height the icon and a line of the name take, and
+// how far the name may shrink before it is cut off
+const (
+	windowSegmentIconHeight = 0.8
+	windowSegmentNameHeight = 0.42
+	windowNameMinScale      = 0.6
+)
+
+// segmentImage draws the icon at the left of a touch screen segment and the
+// name beside it.
+func (w *RecentWindowWidget) segmentImage(name string) (image.Image, error) {
+	bounds := w.getMaxImageSize()
+	img := image.NewRGBA(bounds)
+	margin := bounds.Dy() / 18
+	content := bounds.Inset(margin)
+
+	nameBox := content
+	if w.icon != nil {
+		iconSize := int(float64(content.Dy()) * windowSegmentIconHeight)
+		err := drawImageWithResizing(img, w.icon, iconSize,
+			image.Pt(content.Min.X, content.Min.Y+(content.Dy()-iconSize)/2))
+		if err != nil {
+			return nil, err
+		}
+		nameBox.Min.X += iconSize + 2*margin
+	}
+
+	lineHeight := int(float64(content.Dy()) * windowSegmentNameHeight)
+	line := image.Rect(nameBox.Min.X, 0, nameBox.Max.X, lineHeight).
+		Add(image.Pt(0, nameBox.Min.Y+(nameBox.Dy()-lineHeight)/2))
+
+	dpi := w.dev.ScreenDPI
+	text, size := fitLine(ttfFont, dpi, name, line.Size(), windowNameMinScale)
+	if w.fontsize > 0 {
+		size = w.fontsize
+		text = ellipsize(name, line.Dx(), textWidth(ttfFont, dpi, size))
+	}
+	drawLine(img, ttfFont, dpi, size, text, w.color, line)
+
+	return img, nil
 }
 
 // TriggerAction gets called when a button is pressed.

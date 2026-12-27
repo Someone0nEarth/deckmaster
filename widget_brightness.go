@@ -98,22 +98,11 @@ func (w *BrightnessWidget) updateScreenSegment() image.Image {
 
 	if w.showPercentage {
 		percentageLabel := fmt.Sprintf("%d%%", w.brightness)
-
-		if w.showBar {
-			segmentLayout.AddBlank()
-			segmentLayout.AddText(percentageLabel, ttfFont, w.color, 1, true)
-		} else {
-			segmentLayout.AddBlank()
-			segmentLayout.AddText(percentageLabel, ttfFont, w.color, 0, true)
-			segmentLayout.AddBlank()
-		}
+		segmentLayout.AddTextSizedFor(percentageLabel, "100%", ttfFont, w.color, 0, true)
 	}
 
 	if w.showBar {
-		if !w.showPercentage {
-			segmentLayout.AddBlank()
-		}
-		segmentLayout.AddPercentageBar(w.brightness)
+		segmentLayout.SetBar(w.brightness)
 	}
 
 	return segmentLayout.CreateImage(w.getMaxImageSize())

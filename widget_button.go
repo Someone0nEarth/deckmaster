@@ -94,25 +94,19 @@ func (w *ButtonWidget) image() (image.Image, error) {
 	img := image.NewRGBA(image.Rect(0, 0, imageWidth, imageHeight))
 
 	if w.label != "" {
-		iconsize := int((float64(height) / 3.0) * 2.0)
-		bounds := img.Bounds()
-
 		if w.icon != nil {
 			err := drawImageWithResizing(img,
 				w.icon,
-				iconsize,
+				w.labeledIconSize(),
 				image.Pt(-1, margin))
 
 			if err != nil {
 				return nil, err
 			}
-
-			bounds.Min.Y += iconsize + margin
-			bounds.Max.Y -= margin
 		}
 
 		drawString(img,
-			bounds,
+			w.labelBounds(),
 			ttfFont,
 			w.label,
 			w.dev.DPI,
@@ -131,4 +125,25 @@ func (w *ButtonWidget) image() (image.Image, error) {
 	}
 
 	return img, nil
+}
+
+// labeledIconSize returns the size of the icon above a label.
+func (w *ButtonWidget) labeledIconSize() int {
+	imageHeight := w.getMaxImageSize().Dy()
+	margin := imageHeight / 18
+	return int((float64(imageHeight-(margin*2)) / 3.0) * 2.0)
+}
+
+// labelBounds returns where image draws the label: below the icon, or on the
+// whole image without one.
+func (w *ButtonWidget) labelBounds() image.Rectangle {
+	imageSize := w.getMaxImageSize()
+	margin := imageSize.Dy() / 18
+	bounds := image.Rect(0, 0, imageSize.Dx(), imageSize.Dy())
+
+	if w.icon != nil {
+		bounds.Min.Y += w.labeledIconSize() + margin
+		bounds.Max.Y -= margin
+	}
+	return bounds
 }

@@ -61,8 +61,16 @@ func (e *WidgetElement) addPercentageBarSegment(percentage uint8) {
 
 // addTextSegment will add the text into the current elementSegment slot and set the pointer to the next elementSegment
 func (e *WidgetElement) addTextSegment(text string, font *truetype.Font, fontColor color.Color, alignmentX int, centerVertically bool) {
+	e.addTextSegmentSizedFor(text, text, font, fontColor, alignmentX, centerVertically)
+}
+
+// addTextSegmentSizedFor adds the text at the biggest font size sizeText fits
+// the segment with, so texts which take turns, such as changing values, keep
+// one size.
+func (e *WidgetElement) addTextSegmentSizedFor(text, sizeText string, font *truetype.Font, fontColor color.Color, alignmentX int, centerVertically bool) {
 	segment := textSegment{
 		text:             text,
+		sizeText:         sizeText,
 		font:             font,
 		fontColor:        fontColor,
 		alignmentX:       alignmentX,
@@ -171,6 +179,7 @@ func createBar(length uint, thickness uint, percentage uint8) image.Image {
 
 type textSegment struct {
 	text      string
+	sizeText  string
 	font      *truetype.Font
 	fontColor color.Color
 
@@ -181,7 +190,11 @@ type textSegment struct {
 func (s *textSegment) draw(element *WidgetElement) {
 	bounds := createRectangle(element.width(), element.segmentHeight)
 
-	fontsize, actualWidth, _, descent := maxFontSize(s.font, element.dpi, bounds.Dx(), bounds.Dy(), s.text)
+	fontsize, actualWidth, _, descent := maxFontSize(s.font, element.dpi, bounds.Dx(), bounds.Dy(), s.sizeText)
+	if s.text != s.sizeText {
+		actualWidth = actualStringWidth(float64(element.dpi), s.font, fontsize, s.text)
+		_, _, descent = actualStringHeight(float64(element.dpi), s.font, fontsize, s.text)
+	}
 
 	var x int
 	centerHorizontally := false

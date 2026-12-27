@@ -254,3 +254,26 @@ func enlarge(img *image.RGBA, factor int) *image.RGBA {
 	}
 	return enlarged
 }
+
+// whiteBounds returns the smallest rectangle around the pixels within region
+// that are near white in every channel: the inside of white text and bars,
+// without their smoothed edges.
+func whiteBounds(img image.Image, region image.Rectangle) image.Rectangle {
+	var found image.Rectangle
+	for y := region.Min.Y; y < region.Max.Y; y++ {
+		for x := region.Min.X; x < region.Max.X; x++ {
+			red, green, blue, _ := img.At(x, y).RGBA()
+			if red > 0xe600 && green > 0xe600 && blue > 0xe600 {
+				found = found.Union(image.Rect(x, y, x+1, y+1))
+			}
+		}
+	}
+	return found
+}
+
+// solidIcon returns a square icon of one color.
+func solidIcon(size int, iconColor color.Color) image.Image {
+	icon := image.NewRGBA(image.Rect(0, 0, size, size))
+	draw.Draw(icon, icon.Bounds(), image.NewUniform(iconColor), image.Point{}, draw.Src)
+	return icon
+}
