@@ -223,8 +223,9 @@ windows can't be tracked the widget shows a crossed-out window.
     showTitle = true # optional
 ```
 
-If `showTitle` is `true`, the title of the window will be displayed below the
-window icon.
+If `showTitle` is `true`, the title of the window is shown below the window
+icon on a key, and beside it on a touch-screen segment (`segment`). A title too
+long for the space shrinks a little and is then cut off with "…".
 
 #### Time
 
@@ -263,15 +264,18 @@ Values for `format` are:
 
 #### Top
 
-This widget shows the current CPU or memory utilization as a bar graph.
+This widget shows the current CPU or memory utilization as a graphite tile
+that fills from the bottom, with the percentage and `% CPU` or `% MEM` on it.
+The tile leaves a margin of 1/18 of the key size; on a touch screen segment it
+spans the segment, with a margin of 1/18 of the segment height.
 
 ```toml
 [keys.widget]
   id = "top"
   [keys.widget.config]
     mode = "cpu"
-    color = "#fefefe" # optional
-    fillColor = "#d497de" # optional
+    color = "#fefefe" # optional, the text
+    fillColor = "#d497de" # optional, the filled part of the tile
 ```
 
 There are two values for `mode`: `cpu` and `memory`.
@@ -344,7 +348,9 @@ A widget that displays brightness level of the stream deck.
 ```
 
 The `bar` and `percentage` are both activated as default.
-The widget supports an optimized displaying on "screen segments" (using `segment`), like the ones on the Stream Deck+.
+On a touch-screen segment (`segment`), like the ones on the Stream Deck+, the
+icon and the percentage sit side by side and the bar spans the whole width
+below them.
 
 ### Actions
 

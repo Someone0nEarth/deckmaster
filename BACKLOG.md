@@ -83,9 +83,6 @@ Since 2026-12-14 the `desktop` branch runs against a Stream Deck Plus (firmware
 screen segments, reconnect after unplugging, sleep on screen lock. Sleep and
 wake around a system suspend have not been tried.
 
-The brightness widget draws on its segment, but nobody compared its text size
-with the state before the single `ScreenDPI`.
-
 ## Go 1.26 is the floor
 
 Both forks require Go 1.26 since 2026-12-15, because `golang.org/x/image`
