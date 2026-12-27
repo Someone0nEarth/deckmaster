@@ -91,11 +91,6 @@ func (e *WidgetElement) addTickerSegment(text string, font *truetype.Font, fontC
 	e.segments = append(e.segments, &segment)
 }
 
-// addBlankSegment is for lay-outing. It will add a blank elementSegment into the current segment slot and set the pointer to the next elementSegment
-func (e *WidgetElement) addBlankSegment() {
-	e.segments = append(e.segments, &blankSegment{})
-}
-
 func (e *WidgetElement) incrementSegmentPositionY() {
 	e.segmentPositionY += e.segmentHeight + e.segmentsInterspace
 }
@@ -229,11 +224,4 @@ func (s *tickerSegment) draw(element *WidgetElement) {
 	if drawTicker(element.img, bounds, s.font, s.text, element.dpi, s.fontColor, s.elapsed) {
 		element.scrolling = true
 	}
-}
-
-type blankSegment struct {
-}
-
-func (s *blankSegment) draw(_ *WidgetElement) {
-	// Nothing to be done here
 }

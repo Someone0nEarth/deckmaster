@@ -161,22 +161,6 @@ func (l *ScreenSegmentLayout) SetIcon(icon image.Image) {
 	l.iconElement.addIconSegment(icon)
 }
 
-// AddPercentageBar Add a percentage bar with the given value to the info element.
-func (l *ScreenSegmentLayout) AddPercentageBar(percentage uint8) {
-	if l.infoElement == nil {
-		l.infoElement = NewWidgetElement(l.dpi)
-	}
-	l.infoElement.addPercentageBarSegment(percentage)
-}
-
-// AddText Add the text to the info element.
-func (l *ScreenSegmentLayout) AddText(text string, font *truetype.Font, fontColor color.Color, alignmentX int, centerVertically bool) {
-	if l.infoElement == nil {
-		l.infoElement = NewWidgetElement(l.dpi)
-	}
-	l.infoElement.addTextSegment(text, font, fontColor, alignmentX, centerVertically)
-}
-
 // AddTextSizedFor adds the text to the info element at the biggest font size
 // sizeText fits it with.
 func (l *ScreenSegmentLayout) AddTextSizedFor(text, sizeText string, font *truetype.Font, fontColor color.Color, alignmentX int, centerVertically bool) {
@@ -197,15 +181,6 @@ func (l *ScreenSegmentLayout) SetLabel(text string, font *truetype.Font, fontCol
 func (l *ScreenSegmentLayout) SetBar(percentage uint8) {
 	l.barElement = NewWidgetElement(l.dpi)
 	l.barElement.addPercentageBarSegment(percentage)
-}
-
-// AddBlank adds a blank segment to the info element.
-func (l *ScreenSegmentLayout) AddBlank() {
-	if l.infoElement == nil {
-		l.infoElement = NewWidgetElement(l.dpi)
-	}
-
-	l.infoElement.addBlankSegment()
 }
 
 // AddTicker adds a line of text to the info element that scrolls if it is too

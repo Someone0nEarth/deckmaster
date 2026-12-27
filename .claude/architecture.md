@@ -39,7 +39,7 @@ Two layout engines coexist:
 - `layouts.go` — frame-based. Splits a key into rectangles, evenly or from the
   config's layout string, and each frame is drawn independently.
 - `widget_layout.go` with `widget_element.go` — element/segment-based. A widget
-  declares icon, text, scrolling text, bar and blank segments; the engine sizes and places them
+  declares icon, text, scrolling text and bar segments; the engine sizes and places them
   for a key or for a touch-screen segment.
 
 Only the element-based engine handles touch-screen segments. Prefer it for new
