@@ -140,9 +140,10 @@ func (w *RecentWindowWidget) windowImage(window Window) (image.Image, error) {
 	labelBounds := w.labelBounds()
 	size := w.fontsize
 	if size <= 0 {
-		// drawString starts at the size whose em is the label's height and
-		// shrinks it until the label fits the width; a name cut off to fit at
-		// windowNameMinScale of that size shrinks no further
+		// drawString starts one point above the size whose em is the label's
+		// height, steps down in whole points until the label fits the width
+		// and draws one point below that, so a name cut off to fit at
+		// windowNameMinScale of that size is drawn at most two points smaller
 		size = float64(labelBounds.Dy()) * 72 / float64(w.dev.DPI) * windowNameMinScale
 	}
 	w.label = ellipsize(window.Name, labelBounds.Dx(), textWidth(ttfFont, w.dev.DPI, size))
