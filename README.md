@@ -124,6 +124,17 @@ D-Bus). To keep it on:
 deckmaster -session-sleep=false
 ```
 
+In a GNOME session the device can sleep and wake up along with the screens
+instead:
+
+```bash
+deckmaster -screen-sleep
+```
+
+It then stays on at the lock screen as long as the screens are lit. Screens that
+turn on wake the device even if the sleep timeout or a `sleep` action put it to
+sleep. Pressing a key wakes it while the screens are off.
+
 You can control the brightness, in percent:
 
 ```bash

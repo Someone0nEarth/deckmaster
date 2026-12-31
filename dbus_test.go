@@ -4,11 +4,15 @@
 package main
 
 import (
+	"fmt"
+	"os"
 	"reflect"
 	"testing"
+	"time"
 
 	"github.com/BurntSushi/toml"
 	"github.com/godbus/dbus/v5"
+	"github.com/godbus/dbus/v5/prop"
 )
 
 func TestConvertDBusValue_ConvertsToTheSignaturesType(t *testing.T) {
@@ -169,4 +173,113 @@ func TestDBusConfig_DecodesTypedArgumentsFromTOML(t *testing.T) {
 	if decoded.DBus.Bus != "system" || !reflect.DeepEqual(decoded.DBus.Args, expected) {
 		t.Errorf("got %#v", decoded.DBus)
 	}
+}
+
+func TestToScreenState_AnyPowerSaveModeButOnMeansOff(t *testing.T) {
+	// the values are documented in Mutter's org.gnome.Mutter.DisplayConfig.xml
+	states := []struct {
+		name          string
+		powerSaveMode int32
+		screens       ScreenState
+	}{
+		{"unsupported", -1, ScreensUnknown},
+		{"on", 0, ScreensOn},
+		{"standby", 1, ScreensOff},
+		{"suspend", 2, ScreensOff},
+		{"off", 3, ScreensOff},
+	}
+	for _, state := range states {
+		t.Run(state.name, func(t *testing.T) {
+			if screens := toScreenState(dbus.MakeVariant(state.powerSaveMode)); screens != state.screens {
+				t.Errorf("got %s", screens)
+			}
+		})
+	}
+}
+
+// mutterFixture stands in for Mutter on the session bus.
+type mutterFixture struct {
+	test    *testing.T
+	conn    *dbus.Conn
+	busName string
+}
+
+func newMutterFixture(test *testing.T, powerSaveMode int32) *mutterFixture {
+	conn, err := dbus.ConnectSessionBus()
+	if err != nil {
+		test.Skip("no session bus")
+	}
+	test.Cleanup(func() { _ = conn.Close() })
+
+	if _, err := prop.Export(conn, mutterPath, prop.Map{
+		mutterInterface: {
+			powerSaveModeProperty: {Value: powerSaveMode, Writable: true, Emit: prop.EmitTrue},
+		},
+	}); err != nil {
+		test.Fatal(err)
+	}
+	return &mutterFixture{
+		test: test,
+		conn: conn,
+		// one per test: the bus may release the name of the previous one late
+		busName: fmt.Sprintf("com.github.deckmaster.MutterTest%d.%s", os.Getpid(), test.Name()),
+	}
+}
+
+func (f *mutterFixture) start() {
+	if _, err := f.conn.RequestName(f.busName, dbus.NameFlagDoNotQueue); err != nil {
+		f.test.Fatal(err)
+	}
+}
+
+func (f *mutterFixture) stop() {
+	if _, err := f.conn.ReleaseName(f.busName); err != nil {
+		f.test.Fatal(err)
+	}
+}
+
+func (f *mutterFixture) setPowerSaveMode(powerSaveMode int32) {
+	mutter := f.conn.Object(f.busName, mutterPath)
+	if err := mutter.SetProperty(mutterInterface+"."+powerSaveModeProperty, dbus.MakeVariant(powerSaveMode)); err != nil {
+		f.test.Fatal(err)
+	}
+}
+
+func expectScreens(t *testing.T, states chan ScreenState, expected ScreenState) {
+	t.Helper()
+	select {
+	case screens := <-states:
+		if screens != expected {
+			t.Fatalf("got %s, expected %s", screens, expected)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatalf("got no report, expected %s", expected)
+	}
+}
+
+func TestWatchScreens_ReportsTheCurrentStateAndEveryChange(t *testing.T) {
+	mutter := newMutterFixture(t, powerSaveOff)
+	mutter.start()
+
+	states := watchScreens(mutter.busName)
+	expectScreens(t, states, ScreensOff)
+
+	mutter.setPowerSaveMode(powerSaveOn)
+	expectScreens(t, states, ScreensOn)
+
+	mutter.setPowerSaveMode(powerSaveOff)
+	expectScreens(t, states, ScreensOff)
+}
+
+func TestWatchScreens_FollowsMutterThatStartsLaterAndStops(t *testing.T) {
+	mutter := newMutterFixture(t, powerSaveOn)
+
+	states := watchScreens(mutter.busName)
+	expectScreens(t, states, ScreensUnknown)
+
+	mutter.start()
+	expectScreens(t, states, ScreensOn)
+
+	mutter.stop()
+	expectScreens(t, states, ScreensUnknown)
 }

@@ -51,9 +51,9 @@ widgets, and for anything that has to render to both a key and a screen segment.
 connection, virtual keyboard, desktop connection, recent-window list, parsed
 flags) and runs a single event loop: a periodic tick that repaints the widgets
 asking for it, key events from the device (short versus long press decided by a
-hold threshold), window events from the desktop, SIGHUP to reload the deck
-config, and a shutdown channel that fatal errors are posted to rather than
-panicking.
+hold threshold), window events from the desktop, changes of the session's lock,
+suspend and screen state, SIGHUP to reload the deck config, and a shutdown
+channel that fatal errors are posted to rather than panicking.
 
 Window tracking sits behind an interface in `desktop.go`, and the kind
 of session alone picks the implementation: the X server in an X11 session, the
@@ -64,6 +64,17 @@ name while it is enabled, and the backend follows that name, so the extension
 may start after deckmaster and come and go while it runs. A desktop tells the
 event loop whenever it starts or stops reporting windows; the recent-window list
 is emptied on every such change.
+
+`session.go` decides when the session puts the device to sleep and wakes it up;
+`dbus.go` only reports what happened. Suspend always counts. The state of the
+screens outranks the lock as long as it is known, and it is known only if the
+user asked to follow the screens and Mutter reports it, which it does by signal
+on every change. The device also sleeps on its own, by timeout or action: the end
+of a lock leaves such a sleep alone, screens that turn on end it.
+
+A channel for D-Bus signals that fills up stalls its whole connection, replies
+to method calls included. The screens are watched on a connection of their own,
+since handing their state to a busy event loop blocks.
 
 Degrade, don't abort: no way to track windows or no access to uinput disables
 window tracking or key emulation with a message on stderr and the program runs
