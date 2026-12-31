@@ -396,9 +396,9 @@ func forwardSessionSignals(conn *dbus.Conn, member string, suspend bool, events 
 func watchScreens(busName string) chan ScreenState {
 	states := make(chan ScreenState)
 
-	// not the shared connection: sending a state waits for the event loop, and
-	// signals piling up meanwhile stall every call on their connection
-	conn, err := dbus.ConnectSessionBus()
+	// Changes pile up while the event loop waits for an unplugged device. Only
+	// this handler keeps their order then, and the shared connection has another.
+	conn, err := dbus.ConnectSessionBus(dbus.WithSignalHandler(dbus.NewSequentialSignalHandler()))
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "Can't follow the screens:", err)
 		return states

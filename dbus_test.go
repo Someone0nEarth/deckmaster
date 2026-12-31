@@ -175,7 +175,7 @@ func TestDBusConfig_DecodesTypedArgumentsFromTOML(t *testing.T) {
 	}
 }
 
-func TestToScreenState_AnyPowerSaveModeButOnMeansOff(t *testing.T) {
+func TestToScreenState_UnsupportedPowerSaveModeIsNeitherOnNorOff(t *testing.T) {
 	// the values are documented in Mutter's org.gnome.Mutter.DisplayConfig.xml
 	states := []struct {
 		name          string

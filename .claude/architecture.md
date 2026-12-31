@@ -66,15 +66,16 @@ event loop whenever it starts or stops reporting windows; the recent-window list
 is emptied on every such change.
 
 `session.go` decides when the session puts the device to sleep and wakes it up;
-`dbus.go` only reports what happened. Suspend always counts. The state of the
-screens outranks the lock as long as it is known, and it is known only if the
-user asked to follow the screens and Mutter reports it, which it does by signal
-on every change. The device also sleeps on its own, by timeout or action: the end
-of a lock leaves such a sleep alone, screens that turn on end it.
+`dbus.go` only reports what happened, and only what the flags ask it to watch. A
+reported suspend always counts. The state of the screens outranks the lock as
+long as it is known: Mutter has to report it, which it does by signal on every
+change. The device also sleeps on its own, by timeout or action: the end of a
+lock leaves such a sleep alone, screens that turn on end it.
 
-A channel for D-Bus signals that fills up stalls its whole connection, replies
-to method calls included. The screens are watched on a connection of their own,
-since handing their state to a busy event loop blocks.
+D-Bus signals pile up while the event loop waits for an unplugged device, and by
+default the D-Bus library does not keep the order of signals that pile up. The
+last state of the screens has to win, so they are watched on a connection of
+their own whose signal handler keeps the order.
 
 Degrade, don't abort: no way to track windows or no access to uinput disables
 window tracking or key emulation with a message on stderr and the program runs
