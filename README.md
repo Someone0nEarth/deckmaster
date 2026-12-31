@@ -293,7 +293,13 @@ A widget that displays the output of commands.
     font = "regular;bold" # optional
     color = "#fefefe" # optional
     layout = "0x0+72x20;0x20+72x52" # optional
+    iconFromOutput = true # optional
 ```
+
+If `iconFromOutput` is `true`, the first line the (first) command prints is the
+path of an image, which is drawn like the icon of a button. The rest of the
+output is the text, drawn on top of it. With an empty first line there is no
+image. A relative path starts at the folder of the deck.
 
 #### Weather
 
