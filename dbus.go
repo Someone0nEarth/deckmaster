@@ -14,6 +14,24 @@ import (
 	"github.com/godbus/dbus/v5/introspect"
 )
 
+// Mutter, the compositor of GNOME Shell, reports here whether the screens are
+// lit.
+const (
+	mutterBusName   = "org.gnome.Mutter.DisplayConfig"
+	mutterPath      = "/org/gnome/Mutter/DisplayConfig"
+	mutterInterface = "org.gnome.Mutter.DisplayConfig"
+
+	powerSaveModeProperty = "PowerSaveMode"
+
+	powerSaveUnsupported = int32(-1)
+	powerSaveOn          = int32(0)
+	powerSaveStandby     = int32(1)
+	powerSaveSuspend     = int32(2)
+	powerSaveOff         = int32(3)
+
+	propertiesChangedSignal = "org.freedesktop.DBus.Properties.PropertiesChanged"
+)
+
 var (
 	sessionBus *dbus.Conn
 	systemBus  *dbus.Conn
@@ -370,4 +388,90 @@ func forwardSessionSignals(conn *dbus.Conn, member string, suspend bool, events 
 			}
 		}
 	}()
+}
+
+// watchScreens reports whether the screens are lit, first the current state and
+// then every change. It returns a channel that never fires without a session
+// bus. Mutter does not have to be running yet.
+func watchScreens(busName string) chan ScreenState {
+	states := make(chan ScreenState)
+
+	// Changes pile up while the event loop waits for an unplugged device. Only
+	// this handler keeps their order then, and the shared connection has another.
+	conn, err := dbus.ConnectSessionBus(dbus.WithSignalHandler(dbus.NewSequentialSignalHandler()))
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "Can't follow the screens:", err)
+		return states
+	}
+
+	for _, options := range [][]dbus.MatchOption{
+		{
+			dbus.WithMatchSender(busName),
+			dbus.WithMatchObjectPath(mutterPath),
+			dbus.WithMatchInterface("org.freedesktop.DBus.Properties"),
+			dbus.WithMatchMember("PropertiesChanged"),
+			dbus.WithMatchArg(0, mutterInterface),
+		},
+		{
+			dbus.WithMatchInterface("org.freedesktop.DBus"),
+			dbus.WithMatchMember("NameOwnerChanged"),
+			dbus.WithMatchArg(0, busName),
+		},
+	} {
+		if err := conn.AddMatchSignal(options...); err != nil {
+			fmt.Fprintln(os.Stderr, "Can't follow the screens:", err)
+			_ = conn.Close()
+			return states
+		}
+	}
+	signals := make(chan *dbus.Signal, 8)
+	conn.Signal(signals)
+
+	go func() {
+		mutter := conn.Object(busName, mutterPath)
+		states <- currentScreenState(mutter)
+
+		for signal := range signals {
+			switch signal.Name {
+			case nameOwnerChangedSignal:
+				states <- currentScreenState(mutter)
+
+			case propertiesChangedSignal:
+				var interfaceName string
+				var changed map[string]dbus.Variant
+				var invalidated []string
+				if err := dbus.Store(signal.Body, &interfaceName, &changed, &invalidated); err != nil {
+					continue
+				}
+				if mode, isReported := changed[powerSaveModeProperty]; isReported {
+					states <- toScreenState(mode)
+				}
+			}
+		}
+	}()
+
+	return states
+}
+
+func currentScreenState(mutter dbus.BusObject) ScreenState {
+	mode, err := mutter.GetProperty(mutterInterface + "." + powerSaveModeProperty)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "Can't follow the screens until GNOME Shell reports their state:", err)
+		return ScreensUnknown
+	}
+	return toScreenState(mode)
+}
+
+func toScreenState(powerSaveMode dbus.Variant) ScreenState {
+	switch powerSaveMode.Value() {
+	case powerSaveOn:
+		return ScreensOn
+	case powerSaveStandby, powerSaveSuspend, powerSaveOff:
+		return ScreensOff
+	case powerSaveUnsupported:
+		return ScreensUnknown
+	default:
+		verbosef("Unexpected power save mode of the screens: %s", powerSaveMode)
+		return ScreensUnknown
+	}
 }

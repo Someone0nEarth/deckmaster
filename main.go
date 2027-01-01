@@ -38,6 +38,7 @@ var (
 	brightness   = flag.Uint("brightness", 80, "brightness in percent")
 	sleep        = flag.String("sleep", "", "sleep timeout")
 	sessionSleep = flag.Bool("session-sleep", true, "sleep while the screen is locked or the system is suspended")
+	screenSleep  = flag.Bool("screen-sleep", false, "sleep and wake up along with the screens of a GNOME session, instead of when it is locked")
 	verbose      = flag.Bool("verbose", false, "verbose output")
 	version      = flag.Bool("version", false, "display version")
 )
@@ -77,7 +78,7 @@ func expandPath(base, path string) (string, error) {
 	return filepath.Abs(path)
 }
 
-func eventLoop(dev *streamdeck.Device, tch chan interface{}, sch chan SessionEvent) error {
+func eventLoop(dev *streamdeck.Device, tch chan interface{}, sch chan SessionEvent, screens chan ScreenState) error {
 	sigs := make(chan os.Signal, 1)
 	signal.Notify(sigs, syscall.SIGINT, syscall.SIGTERM)
 
@@ -86,9 +87,8 @@ func eventLoop(dev *streamdeck.Device, tch chan interface{}, sch chan SessionEve
 
 	var keyStates sync.Map
 
-	// sleptBySession: asleep because of the session, not by the sleep
-	// timeout or an action, so only then the session wakes it up again
-	var locked, suspended, sleptBySession bool
+	follower := &sessionFollower{device: dev}
+	var deviceReturned bool
 	keyTimestamps := make(map[uint8]time.Time)
 
 	kch, err := dev.ReadKeys()
@@ -98,6 +98,11 @@ func eventLoop(dev *streamdeck.Device, tch chan interface{}, sch chan SessionEve
 	for {
 		select {
 		case <-time.After(100 * time.Millisecond):
+			// only once the events that queued up without the device are handled
+			if deviceReturned {
+				deviceReturned = false
+				follower.handleReturnedDevice()
+			}
 			deck.updateWidgets()
 
 		case k, ok := <-kch:
@@ -112,6 +117,7 @@ func eventLoop(dev *streamdeck.Device, tch chan interface{}, sch chan SessionEve
 					return nil
 				}
 				keyStates = sync.Map{}
+				deviceReturned = true
 				continue
 			}
 
@@ -162,29 +168,10 @@ func eventLoop(dev *streamdeck.Device, tch chan interface{}, sch chan SessionEve
 			}
 
 		case e := <-sch:
-			if e.Suspend {
-				suspended = e.Active
-			} else {
-				locked = e.Active
-			}
-			verbosef("Session changed: screen locked %t, suspending %t", locked, suspended)
+			follower.handleSession(e)
 
-			switch {
-			case (locked || suspended) && !dev.Asleep():
-				if err := dev.Sleep(); err != nil {
-					fmt.Fprintln(os.Stderr, "Can't put the device to sleep:", err)
-					continue
-				}
-				sleptBySession = true
-
-			case !locked && !suspended && sleptBySession:
-				sleptBySession = false
-				if dev.Asleep() {
-					if err := dev.Wake(); err != nil {
-						fmt.Fprintln(os.Stderr, "Can't wake the device:", err)
-					}
-				}
-			}
+		case state := <-screens:
+			follower.handleScreens(state)
 
 		case err := <-shutdown:
 			return err
@@ -352,11 +339,15 @@ func run() error {
 		return fmt.Errorf("unable to initialize Stream Deck: %s", err)
 	}
 
-	// initialize dbus connection and watch screen lock and suspend
+	// initialize dbus connection and watch screen lock, suspend and screens
 	initDBus()
 	var sch chan SessionEvent
 	if *sessionSleep {
 		sch = watchSession()
+	}
+	var screens chan ScreenState
+	if *screenSleep {
+		screens = watchScreens(mutterBusName)
 	}
 
 	// connect to the desktop and track window focus
@@ -383,7 +374,7 @@ func run() error {
 	}
 	deck.updateWidgets()
 
-	return eventLoop(dev, tch, sch)
+	return eventLoop(dev, tch, sch, screens)
 }
 
 func main() {
